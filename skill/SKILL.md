@@ -74,7 +74,9 @@ video; `result:2500` = 2.5 s into the result screen), `--no-hd-fade`.
 What the video shows by default: lazer score, accuracy and pp (top right),
 combo (bottom left), a key overlay with press bars, counts and tapping BPM
 (right), a hit error bar with UR (bottom centre), and an animated result screen
-(7 s) at the end. Numbers roll like an odometer when they change.
+(7 s) at the end that is the thumbnail's card (avatar, map, lazer mod icons,
+acc, combo, 300/100/50/miss, rank, pp, score) sliding in part by part. Score,
+accuracy and pp count smoothly toward new values, like lazer.
 
 ## Presets
 

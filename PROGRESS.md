@@ -81,9 +81,9 @@ all clean.
 All milestone features are in. Open polish, pick with the user:
 1. Slider-tail judging is more lenient than lazer (live score up to +1.7%):
    `src/sim/judge.rs` › `judge`, tail check.
-2. The in-video HUD and result screen still use Arial Rounded and drawn mod
-   text: switch them to Inter and the lazer mod icons like the thumbnail
-   (`src/font.rs` candidates; result screen mods in `src/sim/result.rs`).
+2. The rank letter on the result screen is a bitmap layer, so it is grown in
+   from 0.55x rather than shrunk from large; if a "slam" from big is wanted,
+   draw that layer at 1.6x scale in `src/thumbnail/card.rs` › `build`.
 Check a render: `osr-render render <osr>` writes `.mp4`, `.json`, `.jpg` in
 `out/`; `--around-miss 2 -o debug/x.mp4` writes clips to `debug/`.
 
@@ -162,6 +162,9 @@ Check a render: `osr-render render <osr>` writes `.mp4`, `.json`, `.jpg` in
 - 2026-12-07: hitsound track is a temp f32 WAV in `cache/tmp/`, deleted after
   the encode (audio, not frames; ~35 MB per 100 s).
 - 2026-12-07: Thumbnail uses osu!lazer assets where the licence allows: mod icons (`mod-icon.png` hexagon tinted by `OsuColour.ForModType`, glyph at lerp(black, colour, 0.1), `mod-icon-extender` tab with the speed for a non-default DT/HT rate, sizes from lazer's 80-unit `ModIcon`) from ppy/osu-resources (CC-BY-NC 4.0, downloaded into `cache/`, never committed). Font is Inter (OFL, pinned fontsource 5.2.5) because Torus needs a commercial licence; CJK falls back to Hiragino Sans W6. Judgement colours from `OsuColour.ForHitResult`.
+- 2026-12-07: Result screen = the thumbnail card. `thumbnail::layers` draws each `Part` on the CPU at video resolution (logical 1280×720 × height/720, centred), `thumbnail::card` packs them premultiplied into an overlay texture (binding 6, sprite kind OVERLAY), and `sim::result` only animates them. Keeps one design, real fonts (CJK) and lazer mod icons on screen with no GPU text layout.
+- 2026-12-07: HUD glyph atlas is a signed distance field (128 px cells, spread 6, rasterized 4× and Felzenszwalb EDT); the shader converts distance to coverage using the sprite's px-per-texel, so text is sharp at any size (the old 115 px coverage atlas blurred when enlarged and aliased when shrunk). Font is Inter Bold (cached by `fetch::inter`), Arial if offline.
+- 2026-12-07: HUD counters no longer use an odometer roll: on DT streams the value changes every ~60 ms so digits never settled. Score/acc/pp use `text::smoothed` (exponential approach, τ = 90 real ms, closed form over recent changes), drawn at the output frame time (`Scene::draw_sub` hud_t) so motion blur does not average digits. Key counts, BPM and UR show the current value. Judgement popups run in real ms (800 ms; DT no longer rushes them), base scale 0.6.
 
 
 ## Render speed log
