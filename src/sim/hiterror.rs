@@ -141,15 +141,11 @@ impl Scene {
             m.rot = std::f32::consts::FRAC_PI_4;
             out.push(m);
         }
-        // UR above the bar, rolling when it changes.
-        let (_, cur, p) = text::roll_state(&e.hits_t, t, text::ROLL_MS * rate);
-        let ur_now = e.ur(cur.map_or(0, |c| c + 1));
-        let ur_prev = e.ur(cur.unwrap_or(0));
-        text::push_rolling(
+        // UR above the bar.
+        let ur_now = e.ur(e.hits_t.partition_point(|&h| h <= t));
+        text::push(
             out,
-            &format!("{ur_prev:.0}"),
             &format!("{ur_now:.0}"),
-            p,
             [cx, cy - 30.0 * ui],
             Style::new(20.0 * ui, [1.0, 1.0, 1.0, a(0.95)], 0),
         );

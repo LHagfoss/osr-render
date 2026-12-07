@@ -119,17 +119,7 @@ impl Scene {
         // Tapping speed above the lanes.
         let bpm = self.keys.bpm(t, rate);
         let bpm_s = Style::new(18.0 * ui, [1.0, 1.0, 1.0, a(0.85)], 1);
-        let changes = &self.keys.all_downs;
-        let (_, _, p) = text::roll_state(changes, t, text::ROLL_MS * rate);
-        let prev = self.keys.bpm(t - text::ROLL_MS * rate * p as f64, rate);
-        text::push_rolling(
-            out,
-            &format!("{prev}bpm"),
-            &format!("{bpm}bpm"),
-            p,
-            [right, top - 18.0 * ui],
-            bpm_s,
-        );
+        text::push(out, &format!("{bpm}bpm"), [right, top - 18.0 * ui], bpm_s);
 
         for (i, lane) in self.keys.lanes.iter().enumerate() {
             let cy = top + box_s / 2.0 + i as f32 * (box_s + gap);
@@ -175,20 +165,16 @@ impl Scene {
                 1.5 * ui,
                 [1.0, 1.0, 1.0, a(0.5)],
             ));
-            let (_, cur, p) = text::roll_state(&lane.downs, t, text::ROLL_MS * rate);
-            let count = cur.map_or(0, |c| c + 1);
-            let prev = count.saturating_sub(1);
+            let count = lane.downs.partition_point(|&d| d <= t);
             let ink = if held {
                 [0.05, 0.08, 0.15, a(1.0)]
             } else {
                 [1.0, 1.0, 1.0, a(0.95)]
             };
             let h = if count >= 1000 { 13.0 } else { 16.0 } * ui;
-            text::push_rolling(
+            text::push(
                 out,
-                &prev.to_string(),
                 &count.to_string(),
-                p,
                 [box_cx, cy + 3.0 * ui],
                 Style::new(h, ink, 0),
             );

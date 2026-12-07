@@ -1,12 +1,8 @@
-//! Text layout into glyph sprites, plus "rolling" numbers: when a value changes, each
-//! changed character slides up and out while the new one slides in from below,
-//! clipped to the line (like an odometer).
+//! Text layout into glyph sprites, plus lazer-style counters that ease toward
+//! each new value (`smoothed`).
 
 use super::{Sprite, kind};
 use crate::font;
-
-/// How long one roll takes, in video (real) milliseconds.
-pub const ROLL_MS: f64 = 160.0;
 
 /// Text style: height `h` (≈ cap height of digits, px), colour and alignment
 /// (-1 left edge at x, 0 centred, 1 right edge at x).
@@ -50,10 +46,6 @@ fn left_edge(text: &str, x: f32, s: &Style) -> f32 {
     }
 }
 
-pub fn width(text: &str, h: f32) -> f32 {
-    font::get().width(text, h)
-}
-
 /// Static text.
 pub fn push(out: &mut Vec<Sprite>, text: &str, [x, y]: [f32; 2], s: Style) {
     let f = font::get();
@@ -65,77 +57,34 @@ pub fn push(out: &mut Vec<Sprite>, text: &str, [x, y]: [f32; 2], s: Style) {
     }
 }
 
-fn ease_out_cubic(x: f32) -> f32 {
-    1.0 - (1.0 - x.clamp(0.0, 1.0)).powi(3)
-}
-
-/// Text that changed from `prev` to `cur`; `p` is the roll progress 0..1 (1 = settled).
-/// Characters are matched from the right, so "99x" → "100x" rolls the "1" in and
-/// both "9"s over to "0".
-pub fn push_rolling(
-    out: &mut Vec<Sprite>,
-    prev: &str,
-    cur: &str,
-    p: f32,
-    [x, y]: [f32; 2],
-    s: Style,
-) {
-    if p >= 1.0 || prev == cur {
-        push(out, cur, [x, y], s);
-        return;
-    }
-    let f = font::get();
-    let e = ease_out_cubic(p);
-    // Digits are about 0.68 h tall; clip just outside them so a rolling digit
-    // vanishes at the line's edge like an odometer.
-    let travel = s.h * 0.85;
-    let clip = [y - s.h * 0.42, y + s.h * 0.42];
-    let cur_chars: Vec<char> = cur.chars().collect();
-    let prev_chars: Vec<char> = prev.chars().collect();
-    let mut cx = left_edge(cur, x, &s);
-    for (i, &ch) in cur_chars.iter().enumerate() {
-        let adv = f.advance(ch, s.h);
-        let center_x = cx + adv / 2.0;
-        cx += adv;
-        let from_right = cur_chars.len() - 1 - i;
-        let old = prev_chars
-            .len()
-            .checked_sub(1 + from_right)
-            .map(|k| prev_chars[k]);
-        if old == Some(ch) {
-            out.extend(glyph(ch, [center_x, y], s.h, s.color, [0.0, 0.0]));
-            continue;
-        }
-        let mut c_in = s.color;
-        c_in[3] *= e;
-        out.extend(glyph(
-            ch,
-            [center_x, y + travel * (1.0 - e)],
-            s.h,
-            c_in,
-            clip,
-        ));
-        if let Some(o) = old {
-            let mut c_out = s.color;
-            c_out[3] *= 1.0 - e;
-            out.extend(glyph(o, [center_x, y - travel * e], s.h, c_out, clip));
-        }
-    }
-}
-
-/// A value that changes at known times. `changes` are sorted times (any clock);
-/// `roll` is the roll duration on that clock. Returns `(prev_index, cur_index, p)`
-/// where indexes point into `changes` (`None` = before the first change).
-pub fn roll_state(changes: &[f64], t: f64, roll: f64) -> (Option<usize>, Option<usize>, f32) {
+/// The value a lazer-style rolling counter shows at `t`: after each change it
+/// eases exponentially (time constant `tau`, same clock as `changes`) toward
+/// the new value, so a burst of changes reads as one smooth count instead of
+/// digits that never settle. `value(i)` is the value after change `i`;
+/// `initial` the value before the first.
+pub fn smoothed(
+    changes: &[f64],
+    initial: f64,
+    value: impl Fn(usize) -> f64,
+    t: f64,
+    tau: f64,
+) -> f64 {
     let n = changes.partition_point(|&c| c <= t);
-    let Some(cur) = n.checked_sub(1) else {
-        return (None, None, 1.0);
-    };
-    let p = ((t - changes[cur]) / roll).clamp(0.0, 1.0) as f32;
-    (cur.checked_sub(1), Some(cur), p)
+    if n == 0 {
+        return initial;
+    }
+    let mut shown = value(n - 1);
+    for i in (0..n).rev() {
+        let age = t - changes[i];
+        if age > tau * 8.0 {
+            break;
+        }
+        let before = if i == 0 { initial } else { value(i - 1) };
+        shown -= (value(i) - before) * (-age / tau).exp();
+    }
+    shown
 }
 
-/// Group digits by thousands with a space: 1234567 → "1 234 567".
 pub fn grouped(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
@@ -161,20 +110,16 @@ mod tests {
     }
 
     #[test]
-    fn roll_state_tracks_last_change() {
-        let c = [100.0, 200.0];
-        assert_eq!(roll_state(&c, 50.0, 10.0), (None, None, 1.0));
-        assert_eq!(roll_state(&c, 105.0, 10.0), (None, Some(0), 0.5));
-        assert_eq!(roll_state(&c, 300.0, 10.0), (Some(0), Some(1), 1.0));
-    }
-
-    #[test]
-    fn rolling_only_animates_changed_digits() {
-        let s = Style::new(20.0, [1.0; 4], -1);
-        let mut out = Vec::new();
-        push_rolling(&mut out, "129", "130", 0.5, [0.0, 0.0], s);
-        // '1' static; '3' and '0' each have an incoming and an outgoing glyph.
-        assert_eq!(out.len(), 5);
-        assert_eq!(out.iter().filter(|g| g.params[2] > g.params[1]).count(), 4);
+    fn smoothed_eases_to_each_new_value() {
+        let t = [0.0, 100.0];
+        let v = |i: usize| [10.0, 30.0][i];
+        assert_eq!(smoothed(&t, 0.0, v, -1.0, 50.0), 0.0);
+        // Right at a change nothing has moved yet; long after it has settled.
+        assert!((smoothed(&t, 0.0, v, 0.0, 50.0) - 0.0).abs() < 1e-9);
+        assert!(
+            (smoothed(&t, 0.0, v, 99.0, 50.0) - 10.0 * (1.0 - (-99.0f64 / 50.0).exp())).abs()
+                < 1e-9
+        );
+        assert!((smoothed(&t, 0.0, v, 2000.0, 50.0) - 30.0).abs() < 1e-6);
     }
 }

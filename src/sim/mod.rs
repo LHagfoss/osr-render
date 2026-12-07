@@ -45,6 +45,9 @@ pub mod kind {
     /// Rounded rectangle (or disc when the radius is half the size): `params.x` corner
     /// radius, `params.y` outline width (0 = filled).
     pub const SHAPE: u32 = 15;
+    /// Result-card layer: `params` is the UV rect in the overlay texture
+    /// (premultiplied), `color.a` its opacity.
+    pub const OVERLAY: u32 = 16;
 }
 
 /// How a frame's sprites are grouped into GPU passes.
@@ -218,6 +221,8 @@ pub struct Scene {
     hit_errors: hiterror::HitErrors,
     /// Shown after the replay when set (and `look.result_ms` > 0).
     pub result: Option<result::Summary>,
+    /// Pre-drawn result card layers (empty = no card).
+    pub card: Vec<result::CardPart>,
     /// Lazer scoring (accuracy includes slider ticks and tails).
     pub lazer: bool,
     pub skin: Option<SkinView>,
@@ -284,6 +289,7 @@ impl Scene {
             keys: keys::Keys::default(),
             hit_errors: hiterror::HitErrors::default(),
             result: None,
+            card: Vec::new(),
             lazer,
             skin: None,
             look: Look::default(),
@@ -399,6 +405,12 @@ impl Scene {
     }
 
     pub fn draw(&self, t: f64) -> DrawList {
+        self.draw_sub(t, t)
+    }
+
+    /// One motion-blur sub-frame at `t`; the HUD counters use `hud_t` (the
+    /// output frame's time) so their digits are sharp instead of averaged.
+    pub fn draw_sub(&self, t: f64, hud_t: f64) -> DrawList {
         let mut dl = DrawList::default();
         let mut from = 0;
         if self.has_background {
@@ -422,7 +434,7 @@ impl Scene {
         self.draw_judgements(&mut dl.sprites, t);
         self.draw_hit_error(&mut dl.sprites, t, hud_alpha);
         self.draw_keys(&mut dl.sprites, t, hud_alpha);
-        self.draw_hud(&mut dl.sprites, t, hud_alpha);
+        self.draw_hud(&mut dl.sprites, hud_t, hud_alpha);
         if hud_alpha > 0.0 {
             self.draw_cursor(&mut dl.sprites, t);
         }

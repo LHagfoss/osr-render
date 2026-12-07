@@ -139,8 +139,6 @@ fn summary(scene: &Scene, rep: &crate::parser::Replay) -> crate::sim::result::Su
     };
     crate::sim::result::Summary {
         player: rep.player.clone(),
-        title: format!("{} - {}", scene.map.artist, scene.map.title),
-        version: scene.map.version.clone(),
         mods: rep.mods.acronyms.clone(),
         score: total,
         accuracy,
@@ -201,6 +199,10 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         ..
     } = crate::load(replay, args.beatmap.as_deref(), offline)?;
     let (preset_name, p) = settings(args, &mod_list(&rep.mods.acronyms))?;
+    // The HUD font; cached once, read by `font::get` (Arial if this fails).
+    if let Err(e) = fetch::inter(crate::font::HUD_WEIGHT, offline) {
+        eprintln!("warning: HUD font: {e:#}");
+    }
     let (width, height) = (p.video.width.unwrap(), p.video.height.unwrap());
     let fps = p.video.fps.unwrap();
     let mut skin = load_skin(p.look.skin.as_deref().unwrap_or("none"))?;
@@ -295,6 +297,40 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
     scene.background_dim = p.look.background_dim.unwrap().clamp(0.0, 1.0);
     scene.parallax = p.look.parallax.unwrap().clamp(0.0, 0.2);
 
+    // The play card: the thumbnail, and the result screen's layers.
+    let want_thumb = !args.no_thumbnail && args.debug_frame.is_none();
+    let assets = (want_thumb || result_ms > 0.0)
+        .then(|| thumbnail::Assets::load(&thumbnail::mods::split(&final_sum.mods), offline));
+    // osu!'s own pp for the play when known (pp formulas change over time).
+    let mut shown = final_sum.clone();
+    shown.pp = online.pp.or(shown.pp);
+    let card_info = assets.as_ref().map(|a| thumbnail::Info {
+        artist: &scene.map.artist,
+        title: &scene.map.title,
+        version: &scene.map.version,
+        background: want_thumb
+            .then(|| {
+                set_dir
+                    .as_deref()
+                    .and_then(|d| fetch::find_in_set(d, &scene.map.background_file))
+                    .and_then(|p| image::open(p).ok())
+                    .or_else(|| outputs::online_image(online.cover_url.as_deref(), offline))
+            })
+            .flatten(),
+        avatar: outputs::online_image(online.avatar_url.as_deref(), offline),
+        map_rank: online.global_rank,
+        clock_rate: scene.mods.clock_rate,
+        assets: a,
+    });
+    let overlay = match (&card_info, result_ms > 0.0) {
+        (Some(info), true) => {
+            let (img, parts) = thumbnail::card::build(&shown, info, width, height);
+            scene.card = parts;
+            Some(img)
+        }
+        _ => None,
+    };
+
     let s = scene.judgements.state_at(f64::MAX);
     let final_pp = scene.pp.last().map(|x| x.1);
     let score = json!({
@@ -312,6 +348,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
             height,
             background,
             atlas,
+            overlay,
             args.output.clone(),
             &preset_name,
         );
@@ -361,6 +398,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         blur_samples: p.video.blur_samples.unwrap(),
         background,
         skin_atlas: atlas,
+        overlay,
     })
     .map_err(coded(4))?;
     let mut videos = Vec::new();
@@ -429,27 +467,8 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
     // Thumbnail and sidecar next to the (first) video.
     let clips = args.around_miss.is_some();
     let thumb = (!args.no_thumbnail).then(|| outputs::side_file(&out, clips, ".jpg"));
-    if let Some(path) = &thumb {
-        let bg = set_dir
-            .as_deref()
-            .and_then(|d| fetch::find_in_set(d, &scene.map.background_file))
-            .and_then(|p| image::open(p).ok())
-            .or_else(|| outputs::online_image(online.cover_url.as_deref(), offline));
-        let assets = thumbnail::Assets::load(&thumbnail::mods::split(&final_sum.mods), offline);
-        let info = thumbnail::Info {
-            artist: &scene.map.artist,
-            title: &scene.map.title,
-            version: &scene.map.version,
-            background: bg,
-            avatar: outputs::online_image(online.avatar_url.as_deref(), offline),
-            map_rank: online.global_rank,
-            clock_rate: scene.mods.clock_rate,
-            assets: &assets,
-        };
-        // osu!'s own pp for the play when known (pp formulas change over time).
-        let mut shown = final_sum.clone();
-        shown.pp = online.pp.or(shown.pp);
-        thumbnail::write(&shown, &info, path).map_err(coded(4))?;
+    if let (Some(path), Some(info)) = (&thumb, &card_info) {
+        thumbnail::write(&shown, info, path).map_err(coded(4))?;
     }
     let sidecar = (!args.no_sidecar).then(|| outputs::side_file(&out, clips, ".json"));
     let first_start = jobs[0].1.start;
@@ -550,6 +569,7 @@ fn debug_png(
     height: u32,
     background: Option<image::RgbaImage>,
     atlas: Option<image::RgbaImage>,
+    overlay: Option<image::RgbaImage>,
     output: Option<PathBuf>,
     preset_name: &str,
 ) -> Result<Value> {
@@ -581,6 +601,7 @@ fn debug_png(
         blur_samples: 1,
         background,
         skin_atlas: atlas,
+        overlay,
     })
     .map_err(coded(4))?;
     let list = scene.draw(t);

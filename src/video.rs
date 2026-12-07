@@ -58,7 +58,7 @@ pub fn render(
         let t = range.start + i as f64 * step;
         let n = renderer.blur_samples;
         let subs: Vec<_> = (0..n)
-            .map(|k| scene.draw(t + step * k as f64 / n as f64))
+            .map(|k| scene.draw_sub(t + step * k as f64 / n as f64, t))
             .collect();
         for f in renderer.submit(&subs)? {
             enc.push(f)?;

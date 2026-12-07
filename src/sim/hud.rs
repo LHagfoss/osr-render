@@ -5,9 +5,15 @@ use super::text::{self, Style};
 use super::{Scene, Sprite, cursor, kind, push_text};
 use crate::skin::tex;
 
-/// How long a 300/100/50/miss popup stays on screen.
-const POPUP_MS: f64 = 650.0;
+/// How long a 300/100/50/miss popup stays on screen, real ms.
+const POPUP_MS: f64 = 800.0;
+
+fn ease_out(x: f32) -> f32 {
+    1.0 - (1.0 - x).powi(3)
+}
 const TRAIL_MS: f64 = 110.0;
+/// Time constant of the score/accuracy/pp counters, real ms.
+const COUNTER_TAU_MS: f64 = 90.0;
 const TRAIL_STEP_MS: f64 = 1.5;
 
 impl Scene {
@@ -16,7 +22,9 @@ impl Scene {
             return;
         }
         let ev = &self.judgements.events;
-        let first = ev.partition_point(|e| e.t < t - POPUP_MS);
+        // Popup timings are real (video) ms, so DT does not rush them.
+        let rate = self.mods.clock_rate;
+        let first = ev.partition_point(|e| e.t < t - POPUP_MS * rate);
         for e in &ev[first..] {
             if e.t > t {
                 break;
@@ -27,28 +35,25 @@ impl Scene {
             if hit == Hit::Great && !self.look.show_300 {
                 continue;
             }
-            let age = t - e.t;
-            let alpha = if age < 400.0 {
-                1.0
-            } else {
-                (1.0 - (age - 400.0) / (POPUP_MS - 400.0)).max(0.0) as f32
-            };
-            let pop = (age / 100.0).min(1.0) as f32;
+            let age = (t - e.t) / rate;
+            // Fade in quickly, hold, fade out over the last 200 ms.
+            let alpha = ((age / 60.0).min(1.0) * ((POPUP_MS - age) / 200.0).clamp(0.0, 1.0)) as f32;
+            let pop = ease_out((age / 180.0).min(1.0) as f32);
             let mut c = self.px(e.pos);
             let (slot, scale, rot) = if hit == Hit::Miss {
                 // Misses drop a little and tilt; the tilt direction depends on the object.
-                c[1] += (age / POPUP_MS) as f32 * 20.0 * self.pf.scale;
+                c[1] += (age / POPUP_MS) as f32 * 16.0 * self.pf.scale;
                 let tilt = if e.obj % 2 == 0 { 0.12 } else { -0.12 };
-                (tex::HIT0, 1.6 - 0.6 * pop, tilt * pop)
+                (tex::HIT0, 1.4 - 0.4 * pop, tilt * pop)
             } else {
                 let slot = match hit {
                     Hit::Great => tex::HIT300,
                     Hit::Ok => tex::HIT100,
                     _ => tex::HIT50,
                 };
-                (slot, 0.8 + 0.2 * pop, 0.0)
+                (slot, 0.75 + 0.25 * pop, 0.0)
             };
-            let s = self.pf.scale * 0.75 * self.look.judgement_size * scale;
+            let s = self.pf.scale * 0.6 * self.look.judgement_size * scale;
             match self.tex(slot, c, s, [1.0, 1.0, 1.0, alpha], rot) {
                 Some(sp) => out.push(sp),
                 None => {
@@ -66,14 +71,11 @@ impl Scene {
         }
     }
 
-    /// White rolling text with a soft shadow; `h` in 768p units.
-    #[allow(clippy::too_many_arguments)]
-    fn hud_roll(
+    /// White text with a soft shadow; `h` in 768p units.
+    fn hud_text(
         &self,
         out: &mut Vec<Sprite>,
-        prev: &str,
-        cur: &str,
-        p: f32,
+        s: &str,
         at: [f32; 2],
         h: f32,
         align: i32,
@@ -81,19 +83,11 @@ impl Scene {
     ) {
         let h = h * self.ui;
         let off = (h * 0.05).max(1.0);
-        text::push_rolling(
+        let shadow = Style::new(h, [0.0, 0.0, 0.0, 0.55 * alpha], align);
+        text::push(out, s, [at[0] + off, at[1] + off], shadow);
+        text::push(
             out,
-            prev,
-            cur,
-            p,
-            [at[0] + off, at[1] + off],
-            Style::new(h, [0.0, 0.0, 0.0, 0.55 * alpha], align),
-        );
-        text::push_rolling(
-            out,
-            prev,
-            cur,
-            p,
+            s,
             at,
             Style::new(h, [1.0, 1.0, 1.0, 0.95 * alpha], align),
         );
@@ -105,21 +99,30 @@ impl Scene {
         }
         let ui = self.ui;
         let margin = 14.0 * ui;
-        let roll = text::ROLL_MS * self.mods.clock_rate;
-        // Everything but pp changes on judgement events.
-        let (prev_i, cur_i, p) = text::roll_state(&self.event_t, t, roll);
-        let state =
-            |i: Option<usize>| i.map_or_else(Default::default, |i| self.judgements.states[i]);
-        let (prev, cur) = (state(prev_i), state(cur_i));
+        let rate = self.mods.clock_rate;
+        // Counters ease toward new values like lazer's rolling counters.
+        let tau = COUNTER_TAU_MS * rate;
+        let n = self.event_t.partition_point(|&e| e <= t);
+        let cur = n
+            .checked_sub(1)
+            .map_or_else(Default::default, |i| self.judgements.states[i]);
         if self.look.combo {
-            let h = 52.0;
-            self.hud_roll(
+            // The combo changes at once, with a small pop when it goes up.
+            let h = 44.0;
+            let age = n
+                .checked_sub(1)
+                .map_or(f64::MAX, |i| (t - self.event_t[i]) / rate);
+            let up = n >= 2 && cur.combo > self.judgements.states[n - 2].combo;
+            let pop = if up {
+                1.0 + 0.1 * (-age / 70.0).exp() as f32
+            } else {
+                1.0
+            };
+            self.hud_text(
                 out,
-                &format!("{}x", prev.combo),
                 &format!("{}x", cur.combo),
-                p,
                 [margin, self.height - margin - h * ui / 2.0],
-                h,
+                h * pop,
                 -1,
                 alpha,
             );
@@ -127,13 +130,14 @@ impl Scene {
         let right = self.width - margin;
         let mut y = margin;
         if self.look.score {
-            let h = 40.0;
-            let sc = |i: Option<usize>| i.map_or(0, |i| self.score.get(i).copied().unwrap_or(0));
-            self.hud_roll(
+            let h = 34.0;
+            let v = |i: usize| self.score.get(i).copied().unwrap_or(0) as f64;
+            let shown = text::smoothed(&self.event_t, 0.0, v, t, tau)
+                .round()
+                .max(0.0) as u64;
+            self.hud_text(
                 out,
-                &text::grouped(sc(prev_i)),
-                &text::grouped(sc(cur_i)),
-                p,
+                &text::grouped(shown),
                 [right, y + h * ui / 2.0],
                 h,
                 1,
@@ -142,13 +146,12 @@ impl Scene {
             y += h * ui + 6.0 * ui;
         }
         if self.look.accuracy {
-            let h = 26.0;
-            let acc = |s: &super::judge::State| format!("{:.2}%", s.accuracy(self.lazer) * 100.0);
-            self.hud_roll(
+            let h = 22.0;
+            let v = |i: usize| self.judgements.states[i].accuracy(self.lazer) * 100.0;
+            let shown = text::smoothed(&self.event_t, 100.0, v, t, tau);
+            self.hud_text(
                 out,
-                &acc(&prev),
-                &acc(&cur),
-                p,
+                &format!("{shown:.2}%"),
                 [right, y + h * ui / 2.0],
                 h,
                 1,
@@ -157,15 +160,11 @@ impl Scene {
             y += h * ui + 4.0 * ui;
         }
         if self.look.pp && !self.pp.is_empty() {
-            let h = 22.0;
-            let times: &[f64] = &self.pp_t;
-            let (pi, ci, pp_p) = text::roll_state(times, t, roll);
-            let v = |i: Option<usize>| i.map_or(0.0, |i| self.pp[i].1);
-            self.hud_roll(
+            let h = 19.0;
+            let shown = text::smoothed(&self.pp_t, 0.0, |i| self.pp[i].1, t, tau);
+            self.hud_text(
                 out,
-                &format!("{:.0}pp", v(pi)),
-                &format!("{:.0}pp", v(ci)),
-                pp_p,
+                &format!("{shown:.0}pp"),
                 [right, y + h * ui / 2.0],
                 h,
                 1,

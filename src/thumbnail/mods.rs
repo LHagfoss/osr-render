@@ -2,10 +2,8 @@
 //! the mod's type, the mod glyph (or acronym) in a near-black shade of that
 //! colour on top, and a tab on the right for a custom speed ("1.30x").
 
-use image::RgbaImage;
-
 use super::assets::Assets;
-use super::{Color, blit, text};
+use super::canvas::{Canvas, Color};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
@@ -137,7 +135,7 @@ fn scale(c: Color, k: f32) -> Color {
 /// Draw one mod at top-left `(x, y)`, `size` px tall (lazer's 80-unit square).
 /// Returns the width used.
 pub fn draw(
-    img: &mut RgbaImage,
+    img: &mut Canvas,
     assets: &Assets,
     acronym: &str,
     clock_rate: f64,
@@ -157,13 +155,12 @@ pub fn draw(
         let (ew, eh) = (116.0 * u, 116.0 * u * 100.0 / 194.0);
         let ey = y + (size - eh) / 2.0;
         match &assets.extender {
-            Some(t) => blit(img, t, [ex, ey, ew, eh], scale(bg, 1.0 / 3.8)),
-            None => super::rounded_rect(img, [ex, ey, ew, eh], eh / 2.0, scale(bg, 1.0 / 3.8)),
+            Some(t) => img.blit(t, [ex, ey, ew, eh], scale(bg, 1.0 / 3.8)),
+            None => img.rounded_rect([ex, ey, ew, eh], eh / 2.0, scale(bg, 1.0 / 3.8)),
         }
         // Centred on the part right of the hexagon, like lazer (centre + 6).
         let cx = ex + ew / 2.0 + 6.0 * u;
-        text(
-            img,
+        img.text(
             &assets.heavy,
             &ext,
             [cx, y + size / 2.0 + 12.0 * u],
@@ -175,18 +172,17 @@ pub fn draw(
     }
 
     match &assets.hexagon {
-        Some(t) => blit(img, t, [x, top, size, shape_h], bg),
-        None => super::rounded_rect(img, [x, top, size, shape_h * 0.92], 14.0 * u, bg),
+        Some(t) => img.blit(t, [x, top, size, shape_h], bg),
+        None => img.rounded_rect([x, top, size, shape_h * 0.92], 14.0 * u, bg),
     }
     match assets.icons.get(acronym) {
         Some(glyph) => {
             let (gw, gh) = (size * 131.0 / 135.0, size * 92.0 / 135.0);
             let gx = x + (size - gw) / 2.0;
             let gy = y + (size - gh) / 2.0;
-            blit(img, glyph, [gx, gy, gw, gh], fg);
+            img.blit(glyph, [gx, gy, gw, gh], fg);
         }
-        None => text(
-            img,
+        None => img.text(
             &assets.heavy,
             acronym,
             [x + size / 2.0, y + size / 2.0 + 8.0 * u],
