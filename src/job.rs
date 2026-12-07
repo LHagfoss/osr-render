@@ -1,0 +1,502 @@
+//! One render job: resolve the preset, load map/replay/skin, judge, mix hitsounds,
+//! then render frames into ffmpeg (or a single debug PNG).
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use serde_json::{Value, json};
+
+use crate::config::preset::{self, Preset};
+use crate::sim::{Look, Scene, SkinView};
+use crate::{RenderArgs, audio, coded, config, default_name, encode, fetch, render, skin, video};
+
+/// The preset with this run's flags applied on top.
+fn settings(args: &RenderArgs, mods: &[String]) -> Result<(String, Preset)> {
+    let dir = config::config_dir();
+    let cfg = preset::load_config(&dir).map_err(coded(2))?;
+    let name = preset::choose(&cfg, args.preset.as_deref(), mods);
+    let mut p = preset::resolve(&dir, &name).map_err(coded(2))?;
+    let v = &mut p.video;
+    v.width = args.width.or(v.width);
+    v.height = args.height.or(v.height);
+    v.fps = args.fps.or(v.fps);
+    v.blur_samples = args.blur_samples.or(v.blur_samples);
+    v.bitrate = args.bitrate.clone().or(v.bitrate.take());
+    let l = &mut p.look;
+    l.skin = args.skin.clone().or(l.skin.take());
+    l.background_dim = args.background_dim.or(l.background_dim);
+    l.background_blur = args.background_blur.or(l.background_blur);
+    l.parallax = args.parallax.or(l.parallax);
+    p.hud.judgement_size = args.judgement_size.or(p.hud.judgement_size);
+    if args.no_background {
+        l.background = Some(false);
+    }
+    let a = &mut p.audio;
+    a.offset_ms = args.audio_offset.or(a.offset_ms);
+    a.music_volume = args.music_volume.or(a.music_volume);
+    a.hitsound_volume = args.hitsound_volume.or(a.hitsound_volume);
+    if args.no_audio {
+        a.music = Some(false);
+    }
+    if args.no_hitsounds {
+        a.hitsounds = Some(false);
+    }
+    if args.no_hud {
+        let h = &mut p.hud;
+        for f in [
+            &mut h.combo,
+            &mut h.accuracy,
+            &mut h.pp,
+            &mut h.judgements,
+            &mut h.score,
+            &mut h.keys,
+            &mut h.hit_error,
+            &mut h.result_screen,
+        ] {
+            *f = Some(false);
+        }
+    }
+    if args.no_result {
+        p.hud.result_screen = Some(false);
+    }
+    Ok((name, p))
+}
+
+/// The result screen's numbers: the replay header's (official) values where it has
+/// them, else our simulation's.
+fn summary(scene: &Scene, rep: &crate::parser::Replay) -> crate::sim::result::Summary {
+    use crate::sim::{pp, score};
+    let sim = scene.judgements.state_at(f64::MAX);
+    let stats = rep.lazer_statistics.as_ref();
+    let stat =
+        |which: &str, key: &str| stats.and_then(|s| s[which][key].as_u64()).map(|v| v as u32);
+    let header = rep.n300 as u32 + rep.n100 as u32 + rep.n50 as u32 + rep.nmiss as u32 > 0;
+    let counts = if header {
+        [
+            rep.n300 as u32,
+            rep.n100 as u32,
+            rep.n50 as u32,
+            rep.nmiss as u32,
+        ]
+    } else {
+        [sim.n300, sim.n100, sim.n50, sim.misses]
+    };
+    let max_combo = if header {
+        rep.max_combo as u32
+    } else {
+        sim.max_combo
+    };
+    // Lazer accuracy from the stored statistics, else the simulated one.
+    let accuracy = match (
+        stat("maximum", "great"),
+        stat("statistics", "large_tick_hit"),
+        stat("statistics", "slider_tail_hit"),
+    ) {
+        (Some(objs), ticks, tails) if rep.is_lazer => {
+            let max_ticks = stat("maximum", "large_tick_hit").unwrap_or(0);
+            let max_tails = stat("maximum", "slider_tail_hit").unwrap_or(0);
+            let num = 300.0 * counts[0] as f64
+                + 100.0 * counts[1] as f64
+                + 50.0 * counts[2] as f64
+                + 30.0 * ticks.unwrap_or(0) as f64
+                + 150.0 * tails.unwrap_or(0) as f64;
+            let den = 300.0 * objs as f64 + 30.0 * max_ticks as f64 + 150.0 * max_tails as f64;
+            if den > 0.0 { num / den } else { 1.0 }
+        }
+        _ => sim.accuracy(rep.is_lazer),
+    };
+    let c = pp::Counts {
+        n300: counts[0],
+        n100: counts[1],
+        n50: counts[2],
+        misses: counts[3],
+        max_combo,
+        large_tick_hits: stat("statistics", "large_tick_hit"),
+        slider_end_hits: stat("statistics", "slider_tail_hit"),
+    };
+    let (pp, map_max) = match pp::final_pp(
+        &scene.map.source,
+        rep.mods.bits,
+        rep.mods.clock_rate,
+        rep.is_lazer,
+        &c,
+    ) {
+        Ok((pp, m)) => (Some(pp), Some(m)),
+        Err(_) => (None, None),
+    };
+    let silver = rep.mods.hidden || rep.mods.flashlight;
+    let rank = rep
+        .rank
+        .clone()
+        .unwrap_or_else(|| score::rank(accuracy, counts[3], silver).to_string());
+    let total = if header && rep.score > 0 {
+        rep.score as u64
+    } else {
+        scene.score.last().copied().unwrap_or(0)
+    };
+    crate::sim::result::Summary {
+        player: rep.player.clone(),
+        title: format!("{} - {}", scene.map.artist, scene.map.title),
+        version: scene.map.version.clone(),
+        mods: rep.mods.acronyms.clone(),
+        score: total,
+        accuracy,
+        max_combo,
+        map_max_combo: map_max,
+        pp,
+        counts,
+        rank,
+    }
+}
+
+/// Blur the background once on the CPU. `px` is the blur in 1080p screen pixels;
+/// the image is scaled to the frame height, so convert to the image's own pixels.
+fn blur_background(img: image::DynamicImage, px: f32) -> image::RgbaImage {
+    let img = img.to_rgba8();
+    if px <= 0.0 {
+        return img;
+    }
+    let sigma = px * img.height() as f32 / 1080.0;
+    image::imageops::fast_blur(&img, sigma.max(0.5))
+}
+
+/// Skin by name in `skins/`, or a folder path; "none" = built-in look.
+fn load_skin(name: &str) -> Result<Option<skin::Skin>> {
+    if name.eq_ignore_ascii_case("none") || name.is_empty() {
+        return Ok(None);
+    }
+    let by_name = config::skins_dir().join(name);
+    let path = if by_name.is_dir() {
+        by_name
+    } else {
+        PathBuf::from(name)
+    };
+    if !path.is_dir() {
+        return Err(anyhow::anyhow!(
+            "skin {name:?} not found (installed: {})",
+            skin::list(&config::skins_dir()).join(", ")
+        ))
+        .map_err(coded(2));
+    }
+    skin::Skin::load(&path).map(Some).map_err(coded(2))
+}
+
+fn mod_list(acronyms: &str) -> Vec<String> {
+    acronyms
+        .as_bytes()
+        .chunks(2)
+        .map(|c| String::from_utf8_lossy(c).to_string())
+        .collect()
+}
+
+pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Result<Value> {
+    let (map, mut rep) = crate::load(replay, args.beatmap.as_deref(), offline)?;
+    let (preset_name, p) = settings(args, &mod_list(&rep.mods.acronyms))?;
+    let (width, height) = (p.video.width.unwrap(), p.video.height.unwrap());
+    let fps = p.video.fps.unwrap();
+    let mut skin = load_skin(p.look.skin.as_deref().unwrap_or("none"))?;
+    let real_hidden = rep.mods.hidden;
+    if args.no_hd_fade {
+        rep.mods.hidden = false;
+    }
+    let out = args
+        .output
+        .clone()
+        .unwrap_or_else(|| config::out_dir().join(default_name(&map, &rep)));
+    let rate = rep.mods.clock_rate;
+    let mut scene = Scene::new(
+        map,
+        rep.frames.clone(),
+        rep.mods.clone(),
+        rep.is_lazer,
+        width,
+        height,
+    );
+    let n = scene.map.objects.len();
+    let pp_timeline = match crate::sim::pp::timeline(
+        &scene.map.source,
+        rep.mods.bits,
+        rate,
+        rep.is_lazer,
+        n,
+        &scene.judgements,
+    ) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("warning: no pp ({e:#})");
+            Vec::new()
+        }
+    };
+    scene.set_pp(pp_timeline);
+    let multiplier = crate::sim::score::multiplier(&rep.mods, &rep.timestamp);
+    scene.score = crate::sim::score::timeline(&scene.judgements, rep.is_lazer, multiplier);
+    let result_ms = if p.hud.result_screen.unwrap() {
+        p.hud.result_seconds.unwrap().max(0.0) as f64 * 1000.0
+    } else {
+        0.0
+    };
+    if result_ms > 0.0 {
+        scene.result = Some(summary(&scene, &rep));
+    }
+    let look = Look {
+        combo: p.hud.combo.unwrap(),
+        accuracy: p.hud.accuracy.unwrap(),
+        pp: p.hud.pp.unwrap(),
+        judgements: p.hud.judgements.unwrap(),
+        show_300: p.hud.show_300.unwrap(),
+        judgement_size: p.hud.judgement_size.unwrap().max(0.0),
+        score: p.hud.score.unwrap(),
+        keys: p.hud.keys.unwrap(),
+        hit_error: p.hud.hit_error.unwrap(),
+        result_ms,
+        cursor_size: p.look.cursor_size.unwrap(),
+        beatmap_colors: p.look.beatmap_colors.unwrap(),
+    };
+    let view = skin.as_ref().map(|s| SkinView {
+        regions: s.regions.clone(),
+        ini: s.ini.clone(),
+    });
+    scene.set_skin(view, look);
+    let atlas = skin.as_mut().map(|s| std::mem::take(&mut s.atlas));
+
+    let want_music = p.audio.music.unwrap() && args.debug_frame.is_none();
+    let want_bg = p.look.background.unwrap();
+    let set_dir = if want_music || want_bg || p.audio.hitsounds.unwrap() {
+        match fetch::beatmapset(scene.map.beatmap_set_id, offline) {
+            Ok(d) => Some(d),
+            Err(e) => {
+                eprintln!("warning: no beatmapset (music/background/map hitsounds skipped): {e:#}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let background = if want_bg {
+        set_dir
+            .as_deref()
+            .and_then(|d| fetch::find_in_set(d, &scene.map.background_file))
+            .and_then(|p| image::open(&p).ok())
+            .map(|img| blur_background(img, p.look.background_blur.unwrap()))
+    } else {
+        None
+    };
+    scene.has_background = background.is_some();
+    scene.background_dim = p.look.background_dim.unwrap().clamp(0.0, 1.0);
+    scene.parallax = p.look.parallax.unwrap().clamp(0.0, 0.2);
+
+    let s = scene.judgements.state_at(f64::MAX);
+    let final_pp = scene.pp.last().map(|x| x.1);
+    let score = json!({
+        "counts": { "300": s.n300, "100": s.n100, "50": s.n50, "miss": s.misses },
+        "max_combo": s.max_combo,
+        "accuracy": (s.accuracy(rep.is_lazer) * 10000.0).round() / 100.0,
+        "pp": final_pp.map(|p| (p * 10.0).round() / 10.0),
+    });
+
+    if let Some(at) = &args.debug_frame {
+        return debug_png(
+            &scene,
+            at,
+            width,
+            height,
+            background,
+            atlas,
+            args.output.clone(),
+            &preset_name,
+        );
+    }
+
+    let codec = encode::Codec::detect().map_err(coded(4))?;
+    let music = match &args.audio {
+        Some(path) if want_music => Some(path.clone()),
+        _ if !want_music => None,
+        _ => set_dir.as_deref().and_then(|d| {
+            let found = fetch::find_in_set(d, &scene.map.audio_file);
+            if found.is_none() {
+                eprintln!(
+                    "warning: {} not in beatmapset; rendering without music",
+                    scene.map.audio_file
+                );
+            }
+            found
+        }),
+    };
+    let (auto_start, auto_end) = scene.time_range();
+    let range = video::Range {
+        start: args.start.unwrap_or(auto_start),
+        end: args.end.unwrap_or(auto_end),
+    };
+    let frames = video::frame_count(&range, fps, rate);
+    let mut hitsound_info = Value::Null;
+    let hitsound_track = if p.audio.hitsounds.unwrap() {
+        let tmp = config::cache_dir()
+            .join("tmp")
+            .join(format!("hitsounds-{}.wav", std::process::id()));
+        let (wav, placed, missing) = audio::render_track(
+            &scene.map,
+            &scene.judgements,
+            &audio::Sources {
+                skin: skin.as_ref(),
+                set_dir: set_dir.as_deref(),
+            },
+            &audio::MixParams {
+                start_ms: range.start,
+                clock_rate: rate,
+                duration_s: frames as f64 / fps as f64,
+                volume: p.audio.hitsound_volume.unwrap(),
+            },
+            &tmp,
+        )
+        .context("mixing hitsounds")?;
+        hitsound_info = json!({ "placed": placed, "missing_samples": missing });
+        Some(wav)
+    } else {
+        None
+    };
+
+    let settings = encode::Settings {
+        width,
+        height,
+        fps,
+        codec,
+        bitrate: p.video.bitrate.clone().unwrap(),
+        audio: music.clone().map(|path| encode::Audio {
+            path,
+            start_ms: range.start - p.audio.offset_ms.unwrap(),
+            rate,
+            volume: p.audio.music_volume.unwrap() as f64,
+        }),
+        hitsounds: hitsound_track.as_ref().map(|w| w.0.clone()),
+        log_dir: config::debug_dir(),
+    };
+    let mut renderer = render::Renderer::new(render::Options {
+        width,
+        height,
+        blur_samples: p.video.blur_samples.unwrap(),
+        background,
+        skin_atlas: atlas,
+    })
+    .map_err(coded(4))?;
+    let sum =
+        video::render(&scene, &mut renderer, &out, &settings, &range, json).map_err(coded(4))?;
+    drop(hitsound_track);
+    let _ = real_hidden;
+    let human = format!(
+        "wrote {} ({} frames, {:.1}s video in {:.1}s: {:.0} fps, {:.2}x realtime, preset {preset_name}, skin {})",
+        out.display(),
+        sum.frames,
+        sum.video_seconds,
+        sum.wall_seconds,
+        sum.fps(),
+        sum.realtime(),
+        p.look.skin.as_deref().unwrap_or("none"),
+    );
+    Ok(json!({ "ok": true, "output": out, "preset": preset_name,
+               "skin": p.look.skin, "frames": sum.frames,
+               "video_seconds": (sum.video_seconds * 10.0).round() / 10.0,
+               "wall_seconds": (sum.wall_seconds * 10.0).round() / 10.0,
+               "fps": sum.fps().round(), "realtime": (sum.realtime() * 100.0).round() / 100.0,
+               "codec": codec.name(), "adapter": renderer.adapter_info, "music": music,
+               "hitsounds": hitsound_info, "score": score, "human": human }))
+}
+
+pub fn batch(replays: &[PathBuf], args: &RenderArgs, json: bool, offline: bool) -> Result<()> {
+    if args.output.is_some() && replays.len() > 1 {
+        return Err(anyhow::anyhow!("--output only works with one replay")).map_err(coded(1));
+    }
+    let mut failed = 0;
+    for r in replays {
+        match render(r, args, json, offline) {
+            Ok(v) => {
+                if json {
+                    println!("{v}");
+                } else {
+                    println!("{}", v["human"].as_str().unwrap_or(""));
+                }
+            }
+            Err(e) => {
+                failed += 1;
+                if json {
+                    println!(
+                        "{}",
+                        json!({ "ok": false, "replay": r, "error": format!("{e:#}") })
+                    );
+                } else {
+                    eprintln!("failed {}: {e:#}", r.display());
+                }
+            }
+        }
+    }
+    if failed > 0 {
+        return Err(anyhow::anyhow!(
+            "{failed} of {} renders failed",
+            replays.len()
+        ));
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn debug_png(
+    scene: &Scene,
+    at: &str,
+    width: u32,
+    height: u32,
+    background: Option<image::RgbaImage>,
+    atlas: Option<image::RgbaImage>,
+    output: Option<PathBuf>,
+    preset_name: &str,
+) -> Result<Value> {
+    let t = if at == "mid" {
+        let (a, b) = scene.time_range();
+        (a + b) / 2.0
+    } else if let Some(ms) = at.strip_prefix("result:") {
+        let ms: f64 = ms.parse().context("result:<ms into the result screen>")?;
+        scene
+            .result_start()
+            .context("this render has no result screen")?
+            + ms * scene.mods.clock_rate
+    } else if let Some(n) = at.strip_prefix("obj:") {
+        let n: usize = n.parse().context("obj:<index>")?;
+        scene
+            .map
+            .objects
+            .get(n)
+            .context("object index out of range")?
+            .t
+    } else {
+        at.parse::<f64>().context(
+            "--debug-frame takes a time in ms, \"mid\", \"obj:<index>\" or \"result:<ms>\"",
+        )?
+    };
+    let mut renderer = render::Renderer::new(render::Options {
+        width,
+        height,
+        blur_samples: 1,
+        background,
+        skin_atlas: atlas,
+    })
+    .map_err(coded(4))?;
+    let list = scene.draw(t);
+    let sprites = list.sprites.len();
+    let start = std::time::Instant::now();
+    let pixels = renderer.render(&[list]).map_err(coded(4))?;
+    let gpu_ms = start.elapsed().as_secs_f64() * 1000.0;
+    let out = output.unwrap_or_else(|| config::debug_dir().join("debug_frame.png"));
+    if let Some(dir) = out.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    image::save_buffer(&out, &pixels, width, height, image::ColorType::Rgba8)
+        .with_context(|| format!("writing {}", out.display()))?;
+    let human = format!(
+        "wrote {} at t={t:.0}ms ({} sprites, {:.1} ms, preset {preset_name})",
+        out.display(),
+        sprites,
+        gpu_ms,
+    );
+    Ok(
+        json!({ "ok": true, "output": out, "time_ms": t, "sprites": sprites, "preset": preset_name,
+               "adapter": renderer.adapter_info, "frame_ms": gpu_ms, "human": human }),
+    )
+}
