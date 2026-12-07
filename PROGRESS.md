@@ -89,6 +89,12 @@ Check a render: `osr-render render <osr>` writes `.mp4`, `.json`, `.jpg` in
 
 ## Decisions log
 
+- 2026-12-07: The local mrekk MP4 had a −90° display matrix. Cleared it with
+  `ffmpeg -display_rotation:v:0 0 -i input.mp4 -map 0 -c copy -movflags +faststart output.mp4`.
+  `ffprobe` confirmed upright 1920×1080 playback with no rotation matrix, and
+  FFmpeg stream hashes matched for video and audio. A fresh two-second
+  render with `--start 99 --end 101` had no rotation matrix. The README WebP was upright.
+
 - 2026-12-07: HUD avatar + name is a `Part::Badge` layer in the result card's overlay texture (the GPU has no other way to show the avatar), so the overlay is now always built. Key presses are anchored at their press time (left edge) and stretch to the key while held; centring them made new presses sit still until release (looked frozen). Cursor trail = separate sprites on a fixed 4 ms grid fading over 80 ms, like osu!'s per-frame trail; the old dense 1.5 ms ribbon looked too smooth and the grid keeps motion blur from smearing it.
 - 2026-12-07: UI font is Nunito (OFL, rounded; fontsource pinned 5.3.1): HUD 600, card body 500 and heavy 700, replacing Inter at the user's request for a rounder, thinner look. The key overlay draws at the HUD time (no motion blur) so its counts never smear; tapping BPM was removed.
 - 2026-12-07: Star rating on the card/sidecar comes from osu!'s `POST /beatmaps/{id}/attributes` (mods as objects, `speed_change` for custom rates; cached in `cache/api/attributes/`): rosu-pp 4.0.1 gives 10.20 vs osu!'s 10.40 on flameflower [Fatal (old)]. Lazer writes an empty mod list as "NM"; the parser maps it to "" so no fake NM icon or `+NM` filename. A hit that force-misses earlier circles emits the misses before the hit (same timestamp, stable sort), else max combo is one too high (mrekk flameflower: 588 vs 587).

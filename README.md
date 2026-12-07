@@ -68,6 +68,13 @@ Videos go to `out/<player> - <artist> - <title> [<diff>] +<mods>.mp4`, with a
 
 ![Thumbnail](docs/thumbnail.png)
 
+If an exported MP4 plays sideways while its frames are upright, clear its
+display rotation without re-encoding the video or audio:
+
+```sh
+ffmpeg -display_rotation:v:0 0 -i sideways.mp4 -map 0 -c copy -movflags +faststart upright.mp4
+```
+
 Every command takes `--json` for machine-readable output; `render` streams
 progress lines. Useful render flags:
 
