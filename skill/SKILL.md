@@ -56,12 +56,12 @@ osr-render --json batch ~/Downloads/a.osr ~/Downloads/b.osr       # several, one
 3. Otherwise `default_preset` (currently `nomod`).
 
 The user's presets: `nomod` (Aristia skin) and `dt` (Rafis HDDT skin). Built-in
-tiers: `preview` (720p30, no blur, fast), `default` (1080p60, 8x blur, no skin)
-and `final` (16x blur, 40 Mbit/s).
+tiers: `preview` (720p30, no blur, fast), `default` (1080p60, 8x blur, no skin),
+`final` (16x blur, 40 Mbit/s) and `tiktok` (1080×1920 9:16, no intro/result yet).
 
 ### Flags that override the preset for one run
 
-`--skin <name|path|none>`, `--width`, `--height`, `--fps`, `--blur-samples N`,
+`--skin <name|path|none>`, `--aspect 16:9|9:16`, `--width`, `--height`, `--fps`, `--blur-samples N`,
 `--bitrate 20M`, `--background-dim 0..1`, `--background-blur <px>` (0 = sharp),
 `--parallax <0..0.2>` (0 = off), `--judgement-size <x>`, `--no-intro` (skip the
 map-stats intro), `--intro-seconds <s>` (default 5), `--no-result` (skip the
@@ -73,11 +73,14 @@ hit error bar or result screen), `--start/--end <map ms>` (clip),
 `--debug-frame <ms|mid|obj:N|intro:MS|result:MS>` (one PNG into `debug/` instead of a
 video; `intro:2500` = 2.5 s into the intro, `result:2500` = 2.5 s into the result screen), `--no-hd-fade`.
 
-Aspect ratio follows the size: `--width 1080 --height 1920` gives the 9:16
-phone layout (playfield fitted to the width, map info and score above it,
-combo, counts, keys and hit error below, outside darkened). The intro and
-result screen are not laid out for 9:16 yet; use `--no-intro --no-result`
-for portrait test renders.
+For TikTok / shorts use `--preset tiktok` (1080×1920, 60 fps, 9:16 phone
+layout: playfield fitted to the width, map info and score above it, combo,
+counts, keys and hit error below, outside darkened). The 9:16 intro and
+result screen are not built yet, so that preset turns them off.
+`--aspect 9:16` (or `16:9`) works with any preset: it fixes the shape and the
+shorter of width/height sets the size (`--preset preview --aspect 9:16` is
+720×1280). Other ratios are an error (exit 1). Without `aspect`, width ×
+height are used as given, and a taller-than-wide size also gets the 9:16 layout.
 
 What the video shows by default: a 5 s animated map-stats intro (banner artwork,
 status, star rating, title/artist/diff/mapper, effective CS/AR/OD/HP/BPM/length,
@@ -104,7 +107,7 @@ back to the built-in `default`:
 ```toml
 description = "..."
 extends = "nomod"
-[video]  # width, height, fps, blur_samples, bitrate
+[video]  # aspect ("16:9" | "9:16"), width, height, fps, blur_samples, bitrate
 [look]   # skin, background, background_dim, background_blur, parallax, cursor_size, beatmap_colors
 [hud]    # combo, accuracy, pp, judgements, show_300, judgement_size, score, keys,
          # hit_error, intro_screen, intro_seconds, result_screen, result_seconds

@@ -117,6 +117,9 @@ pub struct RenderArgs {
     /// Output file (render only). Default: out/<player> - <artist> - <title> [<diff>] +<mods>.mp4
     #[arg(long, short)]
     pub output: Option<PathBuf>,
+    /// Frame shape: "16:9" or "9:16" (phone layout). The shorter of width/height sets the size.
+    #[arg(long)]
+    pub aspect: Option<String>,
     #[arg(long)]
     pub width: Option<u32>,
     #[arg(long)]

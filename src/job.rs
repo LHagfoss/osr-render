@@ -20,11 +20,13 @@ fn settings(args: &RenderArgs, mods: &[String]) -> Result<(String, Preset)> {
     let name = preset::choose(&cfg, args.preset.as_deref(), mods);
     let mut p = preset::resolve(&dir, &name).map_err(coded(2))?;
     let v = &mut p.video;
+    v.aspect = args.aspect.clone().or(v.aspect.take());
     v.width = args.width.or(v.width);
     v.height = args.height.or(v.height);
     v.fps = args.fps.or(v.fps);
     v.blur_samples = args.blur_samples.or(v.blur_samples);
     v.bitrate = args.bitrate.clone().or(v.bitrate.take());
+    v.apply_aspect().map_err(coded(1))?;
     let l = &mut p.look;
     l.skin = args.skin.clone().or(l.skin.take());
     l.background_dim = args.background_dim.or(l.background_dim);

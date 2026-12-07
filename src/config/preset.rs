@@ -11,6 +11,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Video {
+    /// "16:9" or "9:16". When set it fixes the shape and the shorter of
+    /// width/height sets the size; unset keeps width × height as given.
+    pub aspect: Option<String>,
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub fps: Option<u32>,
@@ -91,6 +94,7 @@ impl Preset {
         merge_fields!(
             self.video,
             parent.video,
+            aspect,
             width,
             height,
             fps,
@@ -147,6 +151,7 @@ pub fn builtin_default() -> Preset {
         extends: None,
         description: Some("1080p60, 8x motion blur, built-in look".into()),
         video: Video {
+            aspect: None,
             width: Some(1920),
             height: Some(1080),
             fps: Some(60),
@@ -193,6 +198,7 @@ fn builtin(name: &str) -> Option<Preset> {
         "preview" => Some(Preset {
             description: Some("fast check: 720p30, no blur".into()),
             video: Video {
+                aspect: None,
                 width: Some(1280),
                 height: Some(720),
                 fps: Some(30),
@@ -210,11 +216,56 @@ fn builtin(name: &str) -> Option<Preset> {
             },
             ..Default::default()
         }),
+        "tiktok" => Some(Preset {
+            description: Some("TikTok / shorts: 1080x1920 60 fps, 9:16 phone layout".into()),
+            video: Video {
+                aspect: Some("9:16".into()),
+                width: Some(1080),
+                height: Some(1920),
+                ..Default::default()
+            },
+            // The intro and result cards are 16:9 bitmaps until M6 S2.
+            hud: HudCfg {
+                intro_screen: Some(false),
+                result_screen: Some(false),
+                ..Default::default()
+            },
+            ..Default::default()
+        }),
         _ => None,
     }
 }
 
-pub const BUILTINS: [&str; 3] = ["preview", "default", "final"];
+pub const BUILTINS: [&str; 4] = ["preview", "default", "final", "tiktok"];
+
+/// Aspect ratios with a hand-made layout (`sim::layout`).
+pub const ASPECTS: [&str; 2] = ["16:9", "9:16"];
+
+/// Output size for `aspect` with the short edge `short` (rounded to even, for H.264).
+pub fn aspect_size(aspect: &str, short: u32) -> Result<(u32, u32)> {
+    let long = ((short as f64 * 16.0 / 9.0 / 2.0).round() as u32) * 2;
+    let short = short / 2 * 2;
+    match aspect.trim() {
+        "16:9" => Ok((long, short)),
+        "9:16" => Ok((short, long)),
+        other => bail!(
+            "aspect {other:?} is not supported (supported: {})",
+            ASPECTS.join(", ")
+        ),
+    }
+}
+
+impl Video {
+    /// Apply `aspect` (if set) to width/height.
+    pub fn apply_aspect(&mut self) -> Result<()> {
+        if let (Some(a), Some(w), Some(h)) = (&self.aspect, self.width, self.height) {
+            let (w, h) = aspect_size(a, w.min(h))?;
+            self.width = Some(w);
+            self.height = Some(h);
+        }
+        Ok(())
+    }
+}
 
 /// `config.toml`: which preset to use when the render command names none.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -349,6 +400,52 @@ mod tests {
         let p = resolve(&d, "preview").unwrap();
         assert_eq!((p.video.height, p.video.blur_samples), (Some(720), Some(1)));
         assert_eq!(p.hud.pp, Some(true));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn aspect_sizes() {
+        for (aspect, short, want) in [
+            ("16:9", 1080, (1920, 1080)),
+            ("9:16", 1080, (1080, 1920)),
+            ("9:16", 720, (720, 1280)),
+            ("16:9", 721, (1282, 720)),
+        ] {
+            assert_eq!(
+                aspect_size(aspect, short).unwrap(),
+                want,
+                "{aspect} {short}"
+            );
+        }
+        assert!(aspect_size("4:3", 1080).is_err());
+    }
+
+    #[test]
+    fn aspect_uses_the_short_edge() {
+        let mut v = Video {
+            aspect: Some("9:16".into()),
+            width: Some(1920),
+            height: Some(1080),
+            ..Default::default()
+        };
+        v.apply_aspect().unwrap();
+        assert_eq!((v.width, v.height), (Some(1080), Some(1920)));
+        let mut unset = Video {
+            width: Some(1080),
+            height: Some(1920),
+            ..Default::default()
+        };
+        unset.apply_aspect().unwrap();
+        assert_eq!((unset.width, unset.height), (Some(1080), Some(1920)));
+    }
+
+    #[test]
+    fn tiktok_preset_is_portrait() {
+        let d = tmp("tiktok");
+        let mut p = resolve(&d, "tiktok").unwrap();
+        p.video.apply_aspect().unwrap();
+        assert_eq!((p.video.width, p.video.height), (Some(1080), Some(1920)));
+        assert_eq!((p.video.fps, p.hud.intro_screen), (Some(60), Some(false)));
         let _ = std::fs::remove_dir_all(&d);
     }
 

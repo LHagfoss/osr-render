@@ -69,6 +69,11 @@ Live rank icon verified with `cargo run --release -- render assets/test/solo-rep
   aristia --width 1080 --height 1920 --debug-frame 30000 --output
   debug/ratio/vertical-dim.png` (inspected). The same frame at 1920×1080 is
   pixel-identical to the build before the change.
+- `--preset tiktok` and `--aspect 16:9|9:16` work. Proof (release build,
+  `OSR_RENDER_HOME=<repo>`): `--preset tiktok --start 28000 --end 32000`
+  wrote `debug/ratio/tiktok-clip.mp4`, ffprobe: h264 1080×1920 + AAC
+  (2.67 s: the replay is DT); `--preset preview --aspect 9:16` gives
+  720×1280; `--aspect 4:3` exits 1 with the supported list.
 - Broken at 9:16: the intro and result screen (16:9 bitmaps, cropped at the
   sides) and the avatar badge (off-screen). A faint line shows at the top
   edge of the dim fade (12 flat strips); fix with more strips or in the
@@ -96,10 +101,11 @@ Live rank icon verified with `cargo run --release -- render assets/test/solo-rep
 ## Exact next step
 
 M6 (TikTok shorts, see `PROJECT_PLAN.md` › M6) is the active milestone.
-Next: S1b, add `aspect` to `src/config/preset.rs` › the `[video]` struct and a
-`--aspect` flag in `src/main.rs`, plus a built-in `tiktok` preset
-(1080×1920, 60 fps); then S2, a tall version of the intro and result cards in
-`src/thumbnail/card.rs` › `build` and `src/thumbnail/intro.rs`.
+S1 and S1b are done. Next: S2, a tall (9:16) version of the result card in
+`src/thumbnail/card.rs` › `build` (it takes `width, height`; add a portrait
+arrangement of the same parts) and of the intro in `src/thumbnail/intro.rs`,
+plus the avatar badge position; then turn `intro_screen`/`result_screen` back
+on in the `tiktok` preset (`src/config/preset.rs` › `builtin`).
 
 Older optional polish:
 1. Slider-tail judging is more lenient than lazer (live score up to +1.7%):
@@ -113,6 +119,7 @@ Check a render: `osr-render render <osr>` writes `.mp4`, `.json`, `.jpg` in
 ## Decisions log
 
 - 2026-12-07: Aspect ratios are hand-placed per ratio in `sim::layout::Layout` (not computed from one formula): portrait when height > width. Portrait scale: playfield = width / 576 (512 osu! px + circle room), HUD `ui` = width / 640, playfield centred at 45% of the height so the bottom ~20% (TikTok caption) stays free.
+- 2026-12-07: `[video] aspect` fixes the shape and takes the size from the shorter of width/height (`16:9` at 1080 → 1920×1080, `9:16` → 1080×1920; even sizes for H.264). Unset keeps width × height as given, so old presets and explicit sizes behave as before. Only ratios with a hand-made layout are accepted (`preset::ASPECTS`).
 - 2026-12-07: Portrait outside-dim ends one circle radius past the playfield plus a 48·ui feather, so circles on the border stay bright; it fades with `intro_hud_alpha`.
 - 2026-12-07: TikTok Content Posting API: unaudited clients can only post privately (max 5 users / 24 h), so `publish` uploads to drafts and the user posts from the app. Highlights only cut a map when it is longer than the account's `max_video_post_duration_sec`.
 
