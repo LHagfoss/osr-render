@@ -1,0 +1,431 @@
+//! Headless wgpu (Metal) renderer.
+//!
+//! Per output frame: for each motion-blur sub-frame, run the draw ops into `target`
+//! (slider bodies go through `layer` first), optionally accumulate into a float
+//! texture, then copy the result into a ring of staging buffers so the GPU never
+//! waits on the CPU.
+
+mod atlas;
+mod gpu;
+
+use std::collections::VecDeque;
+use std::sync::mpsc;
+
+use anyhow::{Context, Result};
+
+use crate::sim::{DrawList, DrawOp, Sprite};
+use gpu::Pipelines;
+
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const ACCUM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+const CLEAR: wgpu::Color = wgpu::Color {
+    r: 0.035,
+    g: 0.035,
+    b: 0.045,
+    a: 1.0,
+};
+/// Frames in flight between submit and readback.
+const RING: usize = 3;
+
+type MapResult = Result<(), wgpu::BufferAsyncError>;
+
+struct Pending {
+    slot: usize,
+    index: Option<wgpu::SubmissionIndex>,
+    rx: mpsc::Receiver<MapResult>,
+}
+
+pub struct Options {
+    pub width: u32,
+    pub height: u32,
+    /// Sub-frames averaged per output frame (1 = no motion blur).
+    pub blur_samples: u32,
+    pub background: Option<image::RgbaImage>,
+    pub skin_atlas: Option<image::RgbaImage>,
+}
+
+pub struct Renderer {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    p: Pipelines,
+    target: wgpu::Texture,
+    target_view: wgpu::TextureView,
+    layer_view: wgpu::TextureView,
+    depth_view: wgpu::TextureView,
+    accum_view: Option<wgpu::TextureView>,
+    output: Option<(wgpu::Texture, wgpu::TextureView)>,
+    instances: wgpu::Buffer,
+    instance_cap: usize,
+    staging: Vec<wgpu::Buffer>,
+    next_slot: usize,
+    in_flight: VecDeque<Pending>,
+    padded_row: u32,
+    pub width: u32,
+    pub height: u32,
+    pub blur_samples: u32,
+    pub adapter_info: String,
+}
+
+fn texture(
+    device: &wgpu::Device,
+    label: &str,
+    w: u32,
+    h: u32,
+    format: wgpu::TextureFormat,
+    usage: wgpu::TextureUsages,
+) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
+}
+
+impl Renderer {
+    pub fn new(opts: Options) -> Result<Self> {
+        let Options {
+            width,
+            height,
+            blur_samples,
+            background,
+            skin_atlas,
+        } = opts;
+        let blur_samples = blur_samples.max(1);
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        desc.backends = wgpu::Backends::METAL;
+        let instance = wgpu::Instance::new(desc);
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        }))
+        .context("no Metal GPU adapter found")?;
+        let info = adapter.get_info();
+        let adapter_info = format!("{} ({:?})", info.name, info.backend);
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                label: Some("osr-render"),
+                ..Default::default()
+            }))?;
+
+        use wgpu::TextureUsages as U;
+        let target = texture(
+            &device,
+            "target",
+            width,
+            height,
+            FORMAT,
+            U::RENDER_ATTACHMENT | U::COPY_SRC | U::TEXTURE_BINDING,
+        );
+        let target_view = target.create_view(&Default::default());
+        let layer = texture(
+            &device,
+            "slider layer",
+            width,
+            height,
+            FORMAT,
+            U::RENDER_ATTACHMENT | U::TEXTURE_BINDING,
+        );
+        let layer_view = layer.create_view(&Default::default());
+        let depth = texture(
+            &device,
+            "slider depth",
+            width,
+            height,
+            DEPTH_FORMAT,
+            U::RENDER_ATTACHMENT,
+        );
+        let depth_view = depth.create_view(&Default::default());
+        let (accum_view, output) = if blur_samples > 1 {
+            let accum = texture(
+                &device,
+                "accum",
+                width,
+                height,
+                ACCUM_FORMAT,
+                U::RENDER_ATTACHMENT | U::TEXTURE_BINDING,
+            );
+            let out = texture(
+                &device,
+                "output",
+                width,
+                height,
+                FORMAT,
+                U::RENDER_ATTACHMENT | U::COPY_SRC,
+            );
+            let out_view = out.create_view(&Default::default());
+            (
+                Some(accum.create_view(&Default::default())),
+                Some((out, out_view)),
+            )
+        } else {
+            (None, None)
+        };
+
+        let (aw, ah, apx) = atlas::build()?;
+        let p = Pipelines::new(
+            &device,
+            &queue,
+            gpu::Inputs {
+                width,
+                height,
+                atlas: (aw, ah, &apx),
+                background: background.as_ref(),
+                skin: skin_atlas.as_ref(),
+                layer: &layer_view,
+                target: &target_view,
+                accum: accum_view.as_ref(),
+                blur_samples,
+            },
+        );
+
+        let padded_row = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+            * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let staging = (0..RING)
+            .map(|_| {
+                device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("readback"),
+                    size: padded_row as u64 * height as u64,
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                })
+            })
+            .collect();
+        let instance_cap = 8192;
+        let instances = gpu::instance_buffer(&device, instance_cap);
+        Ok(Self {
+            device,
+            queue,
+            p,
+            target,
+            target_view,
+            layer_view,
+            depth_view,
+            accum_view,
+            output,
+            instances,
+            instance_cap,
+            staging,
+            next_slot: 0,
+            in_flight: VecDeque::new(),
+            padded_row,
+            width,
+            height,
+            blur_samples,
+            adapter_info,
+        })
+    }
+
+    /// Render one frame and wait for its pixels (tightly packed RGBA8).
+    pub fn render(&mut self, subframes: &[DrawList]) -> Result<Vec<u8>> {
+        let mut done = self.submit(subframes)?;
+        done.extend(self.finish()?);
+        done.pop().context("no frame produced")
+    }
+
+    /// Queue one output frame made of `blur_samples` sub-frames. Returns frames whose
+    /// readback had to complete to free a slot, oldest first.
+    pub fn submit(&mut self, subframes: &[DrawList]) -> Result<Vec<Vec<u8>>> {
+        let mut done = Vec::new();
+        if self.in_flight.len() >= RING {
+            done.push(self.collect_oldest()?);
+        }
+        let total: usize = subframes.iter().map(|d| d.sprites.len()).sum();
+        if total > self.instance_cap {
+            self.instance_cap = total.next_power_of_two();
+            self.instances = gpu::instance_buffer(&self.device, self.instance_cap);
+        }
+        let mut all: Vec<Sprite> = Vec::with_capacity(total);
+        let mut bases = Vec::with_capacity(subframes.len());
+        for d in subframes {
+            bases.push(all.len() as u32);
+            all.extend_from_slice(&d.sprites);
+        }
+        if !all.is_empty() {
+            self.queue
+                .write_buffer(&self.instances, 0, bytemuck::cast_slice(&all));
+        }
+
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        let blur = self.accum_view.is_some();
+        for (k, (d, &base)) in subframes.iter().zip(&bases).enumerate() {
+            self.encode_subframe(&mut enc, d, base);
+            if let Some(accum) = &self.accum_view {
+                let load = if k == 0 {
+                    wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                } else {
+                    wgpu::LoadOp::Load
+                };
+                let mut pass = begin(&mut enc, accum, load, None);
+                pass.set_pipeline(&self.p.accum);
+                pass.set_bind_group(0, &self.p.accum_bg, &[]);
+                pass.draw(0..3, 0..1);
+            }
+        }
+        let source = if blur {
+            let (_, out_view) = self.output.as_ref().unwrap();
+            let mut pass = begin(&mut enc, out_view, wgpu::LoadOp::Clear(CLEAR), None);
+            pass.set_pipeline(&self.p.resolve);
+            pass.set_bind_group(0, self.p.resolve_bg.as_ref().unwrap(), &[]);
+            pass.draw(0..3, 0..1);
+            drop(pass);
+            &self.output.as_ref().unwrap().0
+        } else {
+            &self.target
+        };
+
+        let slot = self.next_slot;
+        self.next_slot = (slot + 1) % RING;
+        enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: source,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &self.staging[slot],
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(self.padded_row),
+                    rows_per_image: Some(self.height),
+                },
+            },
+            wgpu::Extent3d {
+                width: self.width,
+                height: self.height,
+                depth_or_array_layers: 1,
+            },
+        );
+        let index = self.queue.submit([enc.finish()]);
+        let (tx, rx) = mpsc::channel();
+        self.staging[slot]
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |r| {
+                let _ = tx.send(r);
+            });
+        self.in_flight.push_back(Pending { slot, index, rx });
+        Ok(done)
+    }
+
+    fn encode_subframe(&self, enc: &mut wgpu::CommandEncoder, d: &DrawList, base: u32) {
+        let mut load = wgpu::LoadOp::Clear(CLEAR);
+        if d.ops.is_empty() {
+            begin(enc, &self.target_view, load, None);
+            return;
+        }
+        for op in &d.ops {
+            match *op {
+                DrawOp::Sprites { start, end } => {
+                    let mut pass = begin(enc, &self.target_view, load, None);
+                    pass.set_pipeline(&self.p.sprites);
+                    pass.set_bind_group(0, &self.p.main_bg, &[]);
+                    pass.set_vertex_buffer(0, self.instances.slice(..));
+                    pass.draw(0..4, base + start..base + end);
+                }
+                DrawOp::Slider {
+                    start,
+                    end,
+                    composite,
+                } => {
+                    {
+                        let mut pass = begin(
+                            enc,
+                            &self.layer_view,
+                            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            Some(&self.depth_view),
+                        );
+                        pass.set_pipeline(&self.p.body);
+                        pass.set_bind_group(0, &self.p.body_bg, &[]);
+                        pass.set_vertex_buffer(0, self.instances.slice(..));
+                        pass.draw(0..4, base + start..base + end);
+                    }
+                    let mut pass = begin(enc, &self.target_view, load, None);
+                    pass.set_pipeline(&self.p.sprites);
+                    pass.set_bind_group(0, &self.p.main_bg, &[]);
+                    pass.set_vertex_buffer(0, self.instances.slice(..));
+                    pass.draw(0..4, base + composite..base + composite + 1);
+                }
+            }
+            load = wgpu::LoadOp::Load;
+        }
+    }
+
+    /// Drain every frame still in flight, oldest first.
+    pub fn finish(&mut self) -> Result<Vec<Vec<u8>>> {
+        let mut done = Vec::new();
+        while !self.in_flight.is_empty() {
+            done.push(self.collect_oldest()?);
+        }
+        Ok(done)
+    }
+
+    fn collect_oldest(&mut self) -> Result<Vec<u8>> {
+        let p = self.in_flight.pop_front().context("nothing in flight")?;
+        self.device
+            .poll(wgpu::PollType::Wait {
+                submission_index: p.index,
+                timeout: None,
+            })
+            .context("GPU poll")?;
+        p.rx.recv()?.context("mapping readback buffer")?;
+        let buf = &self.staging[p.slot];
+        let row = (self.width * 4) as usize;
+        let mut out = Vec::with_capacity(row * self.height as usize);
+        {
+            let data = buf
+                .slice(..)
+                .get_mapped_range()
+                .context("reading mapped buffer")?;
+            if self.padded_row as usize == row {
+                out.extend_from_slice(&data[..row * self.height as usize]);
+            } else {
+                for y in 0..self.height as usize {
+                    let start = y * self.padded_row as usize;
+                    out.extend_from_slice(&data[start..start + row]);
+                }
+            }
+        }
+        buf.unmap();
+        Ok(out)
+    }
+}
+
+fn begin<'a>(
+    enc: &'a mut wgpu::CommandEncoder,
+    view: &'a wgpu::TextureView,
+    load: wgpu::LoadOp<wgpu::Color>,
+    depth: Option<&'a wgpu::TextureView>,
+) -> wgpu::RenderPass<'a> {
+    enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: None,
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load,
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: depth.map(|view| wgpu::RenderPassDepthStencilAttachment {
+            view,
+            depth_ops: Some(wgpu::Operations {
+                load: wgpu::LoadOp::Clear(1.0),
+                store: wgpu::StoreOp::Discard,
+            }),
+            stencil_ops: None,
+        }),
+        ..Default::default()
+    })
+}
