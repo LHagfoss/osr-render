@@ -230,10 +230,12 @@ fn fs_body(in: VOut) -> BodyOut {
     let px = 1.0 / r;
     let track = in.color.rgb;
     let outer = track / 1.1;
-    let inner = min(track * 1.5, vec3<f32>(1.0));
+    // Lazer lightens the centre by 1.5x; 1.25x keeps bright combo colours
+    // from washing out over the lighter 9:16 background.
+    let inner = min(track * 1.25, vec3<f32>(1.0));
     let g = clamp((from_edge - shadow - border) / (1.0 - shadow - border), 0.0, 1.0);
     var rgb = mix(outer, inner, g);
-    var a = mix(0.8, 0.3, g);
+    var a = mix(0.75, 0.25, g);
     let in_border = smoothstep(shadow - px, shadow + px, from_edge)
         * (1.0 - smoothstep(shadow + border - px, shadow + border + px, from_edge));
     rgb = mix(rgb, in.params.rgb, in_border);
