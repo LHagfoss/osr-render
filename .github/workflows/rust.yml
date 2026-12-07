@@ -19,7 +19,7 @@ env:
   RUST_VERSION: '1.100.1'
 
 jobs:
-  check:
+  platform:
     name: Rust checks (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -92,6 +92,17 @@ jobs:
           name: osr-render-${{ matrix.platform }}
           path: dist/
           if-no-files-found: error
+
+  check:
+    name: Rust checks
+    if: always()
+    needs: platform
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every platform to pass
+        env:
+          PLATFORM_RESULT: ${{ needs.platform.result }}
+        run: test "$PLATFORM_RESULT" = success
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
