@@ -1,11 +1,17 @@
 //! A 1280×720 JPG thumbnail for a render: the map background, the player's
-//! avatar and name, the map, mods, accuracy, misses, the rank letter and pp.
-//! Drawn on the CPU with the UI font; no GPU needed.
+//! avatar and name, the map, lazer-style mod icons, accuracy, combo, the
+//! 300/100/50/miss counts, the rank letter and pp. Drawn on the CPU; no GPU.
+
+mod assets;
+pub mod mods;
 
 use std::path::Path;
 
 use anyhow::{Context, Result};
 use image::{Rgba, RgbaImage, imageops};
+
+pub use assets::Assets;
+use assets::Face;
 
 use crate::sim::result::{Summary, rank_display};
 
@@ -21,6 +27,9 @@ pub struct Info<'a> {
     pub avatar: Option<image::DynamicImage>,
     /// Leaderboard position of this score on the map.
     pub map_rank: Option<u64>,
+    /// Playback speed, for the "1.30x" tab on a custom-speed DT/HT.
+    pub clock_rate: f64,
+    pub assets: &'a Assets,
 }
 
 type Color = [f32; 4];
@@ -59,39 +68,36 @@ fn rounded_rect(img: &mut RgbaImage, [x, y, w, h]: [f32; 4], r: f32, c: Color) {
     }
 }
 
-fn font() -> Option<&'static fontdue::Font> {
-    crate::font::get().font.as_ref()
-}
-
-/// Width of `text` at font size `px`.
-pub fn text_width(text: &str, px: f32) -> f32 {
-    font().map_or(0.0, |f| {
-        text.chars().map(|ch| f.metrics(ch, px).advance_width).sum()
-    })
-}
-
 /// `text` cut with "..." to fit `max` pixels.
-fn fit(text: &str, px: f32, max: f32) -> String {
-    if text_width(text, px) <= max {
+fn fit(face: &Face, text: &str, px: f32, max: f32) -> String {
+    if face.width(text, px) <= max {
         return text.to_string();
     }
     let mut s: String = text.to_string();
-    while !s.is_empty() && text_width(&format!("{s}..."), px) > max {
+    while !s.is_empty() && face.width(&format!("{s}..."), px) > max {
         s.pop();
     }
     format!("{}...", s.trim_end())
 }
 
 /// Text with its baseline at `y`; `align` -1 left, 0 centre, 1 right of `x`.
-fn text(img: &mut RgbaImage, s: &str, [x, y]: [f32; 2], px: f32, c: Color, align: i32) {
-    let Some(f) = font() else { return };
-    let w = text_width(s, px);
+fn text(
+    img: &mut RgbaImage,
+    face: &Face,
+    s: &str,
+    [x, y]: [f32; 2],
+    px: f32,
+    c: Color,
+    align: i32,
+) {
+    let w = face.width(s, px);
     let mut cx = match align {
         -1 => x,
         1 => x - w,
         _ => x - w / 2.0,
     };
     for ch in s.chars() {
+        let Some(f) = face.font_for(ch) else { return };
         let (m, bitmap) = f.rasterize(ch, px);
         let left = cx.round() as i32 + m.xmin;
         let top = y.round() as i32 - m.ymin - m.height as i32;
@@ -107,18 +113,47 @@ fn text(img: &mut RgbaImage, s: &str, [x, y]: [f32; 2], px: f32, c: Color, align
     }
 }
 
+/// Draw `tex` scaled into `[x, y, w, h]`, its colour multiplied by `tint`
+/// (osu! textures are white so they can be tinted).
+fn blit(img: &mut RgbaImage, tex: &RgbaImage, [x, y, w, h]: [f32; 4], tint: Color) {
+    let (tw, th) = (w.round().max(1.0) as u32, h.round().max(1.0) as u32);
+    let t = imageops::resize(tex, tw, th, imageops::FilterType::Lanczos3);
+    let (ox, oy) = (x.round() as i32, y.round() as i32);
+    for (px, py, p) in t.enumerate_pixels() {
+        let a = p[3] as f32 / 255.0;
+        if a > 0.0 {
+            let c = [
+                p[0] as f32 / 255.0 * tint[0],
+                p[1] as f32 / 255.0 * tint[1],
+                p[2] as f32 / 255.0 * tint[2],
+                tint[3],
+            ];
+            blend(img, ox + px as i32, oy + py as i32, c, a);
+        }
+    }
+}
+
 /// Text with a soft dark shadow so it reads on any background.
-fn shadowed(img: &mut RgbaImage, s: &str, at: [f32; 2], px: f32, c: Color, align: i32) {
+fn shadowed(
+    img: &mut RgbaImage,
+    face: &Face,
+    s: &str,
+    at: [f32; 2],
+    px: f32,
+    c: Color,
+    align: i32,
+) {
     let off = (px / 22.0).max(2.0);
     text(
         img,
+        face,
         s,
         [at[0] + off, at[1] + off],
         px,
         [0.0, 0.0, 0.0, 0.55 * c[3]],
         align,
     );
-    text(img, s, at, px, c, align);
+    text(img, face, s, at, px, c, align);
 }
 
 /// Scale and crop `img` to cover `w`×`h`.
@@ -162,16 +197,66 @@ fn avatar(canvas: &mut RgbaImage, img: &image::DynamicImage, x: i32, y: i32, siz
     }
 }
 
-/// A rounded chip with centred text; returns its width.
-fn chip(img: &mut RgbaImage, label: &str, x: f32, y: f32, bg: Color, fg: Color) -> f32 {
-    let px = 40.0;
-    let w = text_width(label, px) + 44.0;
-    rounded_rect(img, [x, y, w, 64.0], 18.0, bg);
-    text(img, label, [x + w / 2.0, y + 46.0], px, fg, 0);
+/// A rounded chip with centred text, `h` tall; returns its width.
+fn chip(
+    img: &mut RgbaImage,
+    face: &Face,
+    label: &str,
+    [x, y, h]: [f32; 3],
+    bg: Color,
+    fg: Color,
+) -> f32 {
+    let px = h * 0.56;
+    let w = face.width(label, px) + h * 0.7;
+    rounded_rect(img, [x, y, w, h], h * 0.28, bg);
+    text(
+        img,
+        face,
+        label,
+        [x + w / 2.0, y + h * 0.5 + px * 0.36],
+        px,
+        fg,
+        0,
+    );
     w
 }
 
+/// lazer's `OsuColour.ForHitResult` for Great, Ok, Meh and Miss.
+const JUDGEMENTS: [(&str, Color); 4] = [
+    ("300", [0.4, 0.8, 1.0, 1.0]),
+    ("100", [0.533, 0.702, 0.0, 1.0]),
+    ("50", [1.0, 0.8, 0.133, 1.0]),
+    ("MISS", [0.929, 0.067, 0.129, 1.0]),
+];
+
+/// The 300/100/50/miss counts in a dark panel at top-left `(x, y)`.
+fn counts(img: &mut RgbaImage, a: &Assets, sum: &Summary, [x, y]: [f32; 2]) {
+    let (cell, h) = (165.0, 116.0);
+    rounded_rect(img, [x, y, cell * 4.0, h], 22.0, [0.0, 0.0, 0.0, 0.42]);
+    for (i, (label, col)) in JUDGEMENTS.iter().enumerate() {
+        let cx = x + cell * (i as f32 + 0.5);
+        text(img, &a.heavy, label, [cx, y + 40.0], 26.0, *col, 0);
+        let n = sum.counts[i];
+        let c = if i == 3 && n == 0 {
+            [1.0, 1.0, 1.0, 0.45]
+        } else {
+            WHITE
+        };
+        shadowed(img, &a.heavy, &n.to_string(), [cx, y + 96.0], 50.0, c, 0);
+        if i > 0 {
+            let sx = x + cell * i as f32;
+            rounded_rect(
+                img,
+                [sx - 1.0, y + 22.0, 2.0, h - 44.0],
+                1.0,
+                [1.0, 1.0, 1.0, 0.12],
+            );
+        }
+    }
+}
+
 pub fn draw(sum: &Summary, info: &Info) -> RgbaImage {
+    let a = info.assets;
     let mut img = match &info.background {
         Some(bg) => imageops::fast_blur(&cover(bg, W, H), 2.0),
         None => RgbaImage::from_pixel(W, H, Rgba([24, 26, 34, 255])),
@@ -185,21 +270,30 @@ pub fn draw(sum: &Summary, info: &Info) -> RgbaImage {
     }
 
     // Player.
-    let (ax, ay, size) = (64, 56, 120);
+    let (ax, ay, size) = (64, 52, 120);
     let name_x = match &info.avatar {
-        Some(a) => {
-            avatar(&mut img, a, ax, ay, size);
+        Some(av) => {
+            avatar(&mut img, av, ax, ay, size);
             (ax + size as i32 + 32) as f32
         }
         None => ax as f32,
     };
-    shadowed(&mut img, &sum.player, [name_x, 128.0], 58.0, WHITE, -1);
+    shadowed(
+        &mut img,
+        &a.heavy,
+        &sum.player,
+        [name_x, 122.0],
+        56.0,
+        WHITE,
+        -1,
+    );
     if let Some(r) = info.map_rank {
         let s = format!("#{r} on this map");
         text(
             &mut img,
+            &a.body,
             &s,
-            [name_x, 172.0],
+            [name_x, 164.0],
             28.0,
             [1.0, 1.0, 1.0, 0.7],
             -1,
@@ -208,74 +302,89 @@ pub fn draw(sum: &Summary, info: &Info) -> RgbaImage {
 
     // Map.
     let left = 64.0;
-    let max_w = 760.0;
-    let artist = fit(info.artist, 32.0, max_w);
+    let max_w = 780.0;
+    let dim = |k: f32| [1.0, 1.0, 1.0, k];
+    let artist = fit(&a.body, info.artist, 32.0, max_w);
     shadowed(
         &mut img,
+        &a.body,
         &artist,
-        [left, 300.0],
+        [left, 262.0],
         32.0,
-        [1.0, 1.0, 1.0, 0.8],
+        dim(0.8),
         -1,
     );
-    let title = fit(info.title, 70.0, max_w);
-    shadowed(&mut img, &title, [left, 375.0], 70.0, WHITE, -1);
+    let title = fit(&a.heavy, info.title, 66.0, max_w);
+    shadowed(&mut img, &a.heavy, &title, [left, 334.0], 66.0, WHITE, -1);
     let mut version = format!("[{}]", info.version);
     if let Some(st) = sum.stars {
-        version = format!("{version}  {st:.2}*");
+        version = format!("{version}  {st:.2}\u{2605}");
     }
-    let version = fit(&version, 34.0, max_w);
+    let version = fit(&a.body, &version, 32.0, max_w);
     shadowed(
         &mut img,
+        &a.body,
         &version,
-        [left, 428.0],
-        34.0,
-        [1.0, 1.0, 1.0, 0.85],
+        [left, 384.0],
+        32.0,
+        dim(0.85),
         -1,
     );
 
-    // Chips: mods, accuracy, misses.
-    let dark = [0.05, 0.06, 0.1, 1.0];
-    let mut x = left;
-    let y = 500.0;
-    if !sum.mods.is_empty() {
-        x += chip(
-            &mut img,
-            &format!("+{}", sum.mods),
-            x,
-            y,
-            [1.0, 0.4, 0.67, 0.95],
-            WHITE,
-        ) + 16.0;
+    // Mods, accuracy, combo.
+    let (mut x, y, row) = (left, 418.0, 76.0);
+    for m in mods::split(&sum.mods) {
+        x += mods::draw(&mut img, a, &m, info.clock_rate, [x, y], row) + 8.0;
     }
+    if x > left {
+        x += 8.0;
+    }
+    let (ch, cy) = (60.0, y + (row - 60.0) / 2.0);
+    let dark = [0.05, 0.06, 0.1, 1.0];
     let acc = format!("{:.2}%", sum.accuracy * 100.0);
-    x += chip(&mut img, &acc, x, y, [1.0, 1.0, 1.0, 0.92], dark) + 16.0;
-    let (miss, bg) = match sum.counts[3] {
-        0 if sum.map_max_combo.is_none_or(|m| sum.max_combo + 3 >= m) => {
-            ("FC".to_string(), [0.45, 0.85, 0.45, 0.95])
-        }
-        0 => (format!("{}x", sum.max_combo), [0.35, 0.65, 1.0, 0.95]),
-        n => (format!("{n} miss"), [1.0, 0.35, 0.35, 0.95]),
+    x += chip(&mut img, &a.heavy, &acc, [x, cy, ch], dim(0.92), dark) + 12.0;
+    let fc = sum.counts[3] == 0 && sum.map_max_combo.is_none_or(|m| sum.max_combo + 3 >= m);
+    let combo = match sum.map_max_combo {
+        Some(m) if !fc => format!("{}/{m}x", sum.max_combo),
+        _ => format!("{}x", sum.max_combo),
     };
-    chip(&mut img, &miss, x, y, bg, WHITE);
+    let (label, bg) = if fc {
+        (format!("FC {combo}"), [0.45, 0.85, 0.45, 0.95])
+    } else {
+        (combo, [0.0, 0.0, 0.0, 0.5])
+    };
+    chip(&mut img, &a.heavy, &label, [x, cy, ch], bg, WHITE);
+
+    counts(&mut img, a, sum, [left, 528.0]);
 
     // Rank letter and pp on the right.
     let (letter, col) = rank_display(&sum.rank);
     let rc = [col[0], col[1], col[2], 1.0];
-    let cx = 1040.0;
-    for (grow, a) in [(1.08, 0.10), (1.04, 0.18)] {
+    let cx = 1050.0;
+    let size = if letter.len() > 1 { 250.0 } else { 320.0 };
+    for (grow, al) in [(1.08, 0.10), (1.04, 0.18)] {
+        let c = [col[0], col[1], col[2], al];
         text(
             &mut img,
+            &a.heavy,
             letter,
-            [cx, 470.0 + 10.0 * grow],
-            340.0 * grow,
-            [col[0], col[1], col[2], a],
+            [cx, 460.0 + 10.0 * grow],
+            size * grow,
+            c,
             0,
         );
     }
-    shadowed(&mut img, letter, [cx, 470.0], 340.0, rc, 0);
+    shadowed(&mut img, &a.heavy, letter, [cx, 460.0], size, rc, 0);
     if let Some(pp) = sum.pp {
-        shadowed(&mut img, &format!("{pp:.0}pp"), [cx, 620.0], 96.0, WHITE, 0);
+        shadowed(
+            &mut img,
+            &a.heavy,
+            &format!("{pp:.0}pp"),
+            [cx, 610.0],
+            96.0,
+            WHITE,
+            0,
+        );
     }
     img
 }
@@ -299,10 +408,12 @@ mod tests {
         let sum = Summary {
             player: "p".into(),
             rank: "SH".into(),
+            mods: "HDDT".into(),
             accuracy: 0.98,
             pp: Some(400.0),
             ..Summary::default()
         };
+        let assets = Assets::system();
         let info = Info {
             artist: "a",
             title: "t",
@@ -310,10 +421,51 @@ mod tests {
             background: None,
             avatar: None,
             map_rank: Some(1),
+            clock_rate: 1.3,
+            assets: &assets,
         };
         let img = draw(&sum, &info);
         assert_eq!(img.dimensions(), (W, H));
         let long = "x".repeat(200);
-        assert!(text_width(&fit(&long, 40.0, 300.0), 40.0) <= 300.0);
+        assert!(
+            assets
+                .body
+                .width(&fit(&assets.body, &long, 40.0, 300.0), 40.0)
+                <= 300.0
+        );
+    }
+
+    /// Visual check: `cargo test -- --ignored sample_thumbnail`, then look at
+    /// `debug/thumbnail-sample.png`. Uses cached assets only (no network).
+    #[test]
+    #[ignore]
+    fn sample_thumbnail() {
+        let sum = Summary {
+            player: "Player".into(),
+            rank: "XH".into(),
+            mods: "HDDTHR".into(),
+            accuracy: 1.0,
+            max_combo: 939,
+            map_max_combo: Some(939),
+            counts: [700, 0, 0, 0],
+            stars: Some(9.12),
+            pp: Some(812.0),
+            ..Summary::default()
+        };
+        let assets = Assets::load(&mods::split(&sum.mods), true);
+        let info = Info {
+            artist: "白上フブキ",
+            title: "オーバーライド",
+            version: "Expert",
+            background: None,
+            avatar: None,
+            map_rank: None,
+            clock_rate: 1.3,
+            assets: &assets,
+        };
+        std::fs::create_dir_all("debug").unwrap();
+        draw(&sum, &info)
+            .save("debug/thumbnail-sample.png")
+            .unwrap();
     }
 }

@@ -51,7 +51,7 @@ pub fn side_file(out: &Path, clips: bool, ext: &str) -> PathBuf {
 /// A cover or avatar from the osu! API, cached; `None` (with a warning) on failure.
 pub fn online_image(url: Option<&str>, offline: bool) -> Option<image::DynamicImage> {
     let url = url?;
-    match fetch::image(url, offline).and_then(|p| {
+    match fetch::download(url, offline).and_then(|p| {
         Ok(image::ImageReader::open(p)?
             .with_guessed_format()?
             .decode()?)

@@ -158,8 +158,27 @@ pub fn find_in_set(dir: &Path, name: &str) -> Option<PathBuf> {
         })
 }
 
-/// Download (or reuse) an image such as a cover or avatar into `cache/img/`.
-pub fn image(url: &str, offline: bool) -> Result<PathBuf> {
+/// osu!'s own assets (mod icons and such), CC-BY-NC 4.0 by ppy. Downloaded and
+/// cached on use, never committed.
+const OSU_RESOURCES: &str =
+    "https://raw.githubusercontent.com/ppy/osu-resources/master/osu.Game.Resources";
+
+/// A file from osu-resources, e.g. `Textures/Icons/Mods/mod-hidden.png`.
+pub fn osu_resource(rel: &str, offline: bool) -> Result<PathBuf> {
+    download(&format!("{OSU_RESOURCES}/{rel}"), offline)
+}
+
+/// Inter (OFL; also bundled with osu!lazer), latin subset, at `weight` (100-900).
+pub fn inter(weight: u16, offline: bool) -> Result<PathBuf> {
+    download(
+        &format!("https://cdn.jsdelivr.net/fontsource/fonts/inter@5.2.5/latin-{weight}-normal.ttf"),
+        offline,
+    )
+}
+
+/// Download (or reuse) a file such as a cover, avatar, icon or font into
+/// `cache/img/`, named by the hash of its URL.
+pub fn download(url: &str, offline: bool) -> Result<PathBuf> {
     let dir = crate::config::cache_dir().join("img");
     let path = dir.join(md5_hex(url.as_bytes()));
     if path.exists() {

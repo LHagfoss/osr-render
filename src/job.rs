@@ -435,6 +435,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
             .and_then(|d| fetch::find_in_set(d, &scene.map.background_file))
             .and_then(|p| image::open(p).ok())
             .or_else(|| outputs::online_image(online.cover_url.as_deref(), offline));
+        let assets = thumbnail::Assets::load(&thumbnail::mods::split(&final_sum.mods), offline);
         let info = thumbnail::Info {
             artist: &scene.map.artist,
             title: &scene.map.title,
@@ -442,6 +443,8 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
             background: bg,
             avatar: outputs::online_image(online.avatar_url.as_deref(), offline),
             map_rank: online.global_rank,
+            clock_rate: scene.mods.clock_rate,
+            assets: &assets,
         };
         // osu!'s own pp for the play when known (pp formulas change over time).
         let mut shown = final_sum.clone();
