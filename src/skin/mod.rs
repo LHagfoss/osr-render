@@ -29,7 +29,9 @@ pub mod tex {
     pub const SPINNER_APPROACH: usize = 17;
     /// `default-0` .. `default-9` follow at `DIGITS + n`.
     pub const DIGITS: usize = 18;
-    pub const COUNT: usize = 28;
+    pub const RANKS: usize = 28;
+    pub const RANK_NAMES: [&str; 8] = ["X", "XH", "S", "SH", "A", "B", "C", "D"];
+    pub const COUNT: usize = RANKS + RANK_NAMES.len();
 }
 
 /// Names tried for each slot (first hit wins; `@2x` is preferred automatically).
@@ -57,6 +59,9 @@ fn candidates(slot: usize, ini: &Ini) -> Vec<String> {
         SPINNER_APPROACH => v(&["spinner-approachcircle"]),
         n if (DIGITS..DIGITS + 10).contains(&n) => {
             vec![format!("{}-{}", ini.hitcircle_prefix, n - DIGITS)]
+        }
+        n if (RANKS..COUNT).contains(&n) => {
+            vec![format!("ranking-{}-small", RANK_NAMES[n - RANKS])]
         }
         _ => Vec::new(),
     }
