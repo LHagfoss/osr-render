@@ -9,9 +9,13 @@ struct Globals {
 @group(0) @binding(3) var layer: texture_2d<f32>;
 @group(0) @binding(4) var background: texture_2d<f32>;
 @group(0) @binding(5) var skin: texture_2d<f32>;
+@group(0) @binding(6) var overlay: texture_2d<f32>;
 
 const GLYPH_COLUMNS: f32 = 16.0;
 const GLYPH_ROWS: f32 = 6.0;
+// Must match atlas.rs: CELL and SPREAD.
+const GLYPH_CELL: f32 = 128.0;
+const GLYPH_SPREAD: f32 = 6.0;
 
 struct Inst {
     @location(0) center: vec2<f32>,
@@ -45,6 +49,7 @@ const BACKGROUND: u32 = 12u;
 const SLIDER_BODY: u32 = 13u;
 const TEXTURE: u32 = 14u;
 const SHAPE: u32 = 15u;
+const OVERLAY: u32 = 16u;
 
 @vertex
 fn vs(@builtin(vertex_index) vi: u32, inst: Inst) -> VOut {
@@ -54,7 +59,7 @@ fn vs(@builtin(vertex_index) vi: u32, inst: Inst) -> VOut {
         ext = inst.half * 2.5 + 2.0;
     } else if inst.kind == CURSOR {
         ext = inst.half * 1.6 + 2.0;
-    } else if inst.kind == GLYPH || inst.kind == COMPOSITE || inst.kind == TEXTURE {
+    } else if inst.kind == GLYPH || inst.kind == COMPOSITE || inst.kind == TEXTURE || inst.kind == OVERLAY {
         ext = inst.half;
     } else if inst.kind == BACKGROUND {
         ext = g.size;
@@ -133,7 +138,11 @@ fn fs(in: VOut) -> @location(0) vec4<f32> {
             let uv01 = in.local / in.half * 0.5 + 0.5;
             let cell = vec2<f32>(in.params.x % GLYPH_COLUMNS, floor(in.params.x / GLYPH_COLUMNS));
             let uv = (cell + uv01) / vec2<f32>(GLYPH_COLUMNS, GLYPH_ROWS);
-            cov = textureSampleLevel(atlas, atlas_sampler, uv, 0.0).r;
+            // Signed distance field: 0.5 is the outline. Convert to screen px at
+            // the size this glyph is drawn and anti-alias over one pixel.
+            let sd = textureSampleLevel(atlas, atlas_sampler, uv, 0.0).r;
+            let texel_px = in.half.x * 2.0 / GLYPH_CELL;
+            cov = clamp((sd - 0.5) * 2.0 * GLYPH_SPREAD * texel_px + 0.5, 0.0, 1.0);
             // params.yz: vertical clip band in screen px (rolling digits), soft 1px edges.
             if in.params.z > in.params.y {
                 cov *= clamp(in.pos.y - in.params.y, 0.0, 1.0) * clamp(in.params.z - in.pos.y, 0.0, 1.0);
@@ -157,6 +166,13 @@ fn fs(in: VOut) -> @location(0) vec4<f32> {
             let uv01 = in.local / in.half * 0.5 + 0.5;
             let uv = mix(in.params.xy, in.params.zw, uv01);
             let c = textureSampleLevel(skin, atlas_sampler, uv, 0.0);
+            rgb = c.rgb / max(c.a, 1e-4) * in.color.rgb;
+            cov = c.a;
+        }
+        case OVERLAY: {
+            let uv01 = in.local / in.half * 0.5 + 0.5;
+            let uv = mix(in.params.xy, in.params.zw, uv01);
+            let c = textureSampleLevel(overlay, atlas_sampler, uv, 0.0);
             rgb = c.rgb / max(c.a, 1e-4) * in.color.rgb;
             cov = c.a;
         }

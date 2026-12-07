@@ -12,6 +12,8 @@ pub struct Inputs<'a> {
     pub background: Option<&'a image::RgbaImage>,
     /// Premultiplied skin texture atlas.
     pub skin: Option<&'a image::RgbaImage>,
+    /// Premultiplied result-card layers.
+    pub overlay: Option<&'a image::RgbaImage>,
     pub layer: &'a wgpu::TextureView,
     pub target: &'a wgpu::TextureView,
     pub accum: Option<&'a wgpu::TextureView>,
@@ -164,6 +166,17 @@ impl Pipelines {
             ),
             None => upload(device, queue, "skin atlas", (1, 1), FORMAT, &[0, 0, 0, 0]),
         };
+        let overlay = match i.overlay {
+            Some(img) => upload(
+                device,
+                queue,
+                "result card",
+                img.dimensions(),
+                FORMAT,
+                img.as_raw(),
+            ),
+            None => upload(device, queue, "result card", (1, 1), FORMAT, &[0, 0, 0, 0]),
+        };
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
@@ -184,6 +197,7 @@ impl Pipelines {
                 texture_entry(3, false),
                 texture_entry(4, true),
                 texture_entry(5, true),
+                texture_entry(6, true),
             ],
         });
         let main_bg = bind(
@@ -196,6 +210,7 @@ impl Pipelines {
                 wgpu::BindingResource::TextureView(i.layer),
                 wgpu::BindingResource::TextureView(&background),
                 wgpu::BindingResource::TextureView(&skin),
+                wgpu::BindingResource::TextureView(&overlay),
             ],
         );
         let body_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

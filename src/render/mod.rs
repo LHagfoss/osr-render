@@ -43,6 +43,8 @@ pub struct Options {
     pub blur_samples: u32,
     pub background: Option<image::RgbaImage>,
     pub skin_atlas: Option<image::RgbaImage>,
+    /// Premultiplied result-card layers (`thumbnail::card`).
+    pub overlay: Option<image::RgbaImage>,
 }
 
 pub struct Renderer {
@@ -100,6 +102,7 @@ impl Renderer {
             blur_samples,
             background,
             skin_atlas,
+            overlay,
         } = opts;
         let blur_samples = blur_samples.max(1);
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
@@ -182,6 +185,7 @@ impl Renderer {
                 atlas: (aw, ah, &apx),
                 background: background.as_ref(),
                 skin: skin_atlas.as_ref(),
+                overlay: overlay.as_ref(),
                 layer: &layer_view,
                 target: &target_view,
                 accum: accum_view.as_ref(),

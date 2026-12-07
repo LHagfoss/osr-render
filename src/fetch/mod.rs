@@ -168,19 +168,31 @@ pub fn osu_resource(rel: &str, offline: bool) -> Result<PathBuf> {
     download(&format!("{OSU_RESOURCES}/{rel}"), offline)
 }
 
+fn inter_url(weight: u16) -> String {
+    format!("https://cdn.jsdelivr.net/fontsource/fonts/inter@5.2.5/latin-{weight}-normal.ttf")
+}
+
 /// Inter (OFL; also bundled with osu!lazer), latin subset, at `weight` (100-900).
 pub fn inter(weight: u16, offline: bool) -> Result<PathBuf> {
-    download(
-        &format!("https://cdn.jsdelivr.net/fontsource/fonts/inter@5.2.5/latin-{weight}-normal.ttf"),
-        offline,
-    )
+    download(&inter_url(weight), offline)
+}
+
+/// Inter if it is already cached (no network).
+pub fn inter_cached(weight: u16) -> Option<PathBuf> {
+    Some(cached_path(&inter_url(weight))).filter(|p| p.exists())
+}
+
+fn cached_path(url: &str) -> PathBuf {
+    crate::config::cache_dir()
+        .join("img")
+        .join(md5_hex(url.as_bytes()))
 }
 
 /// Download (or reuse) a file such as a cover, avatar, icon or font into
 /// `cache/img/`, named by the hash of its URL.
 pub fn download(url: &str, offline: bool) -> Result<PathBuf> {
-    let dir = crate::config::cache_dir().join("img");
-    let path = dir.join(md5_hex(url.as_bytes()));
+    let path = cached_path(url);
+    let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
     if path.exists() {
         return Ok(path);
     }
