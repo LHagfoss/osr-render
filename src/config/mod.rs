@@ -5,11 +5,18 @@ pub mod preset;
 
 use std::path::PathBuf;
 
-/// Repo root: `OSR_RENDER_HOME`, else the directory this crate was built from.
+/// Runtime files live in the repo for source builds and in user data for packaged builds.
 pub fn home() -> PathBuf {
     std::env::var_os("OSR_RENDER_HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")))
+        .unwrap_or_else(|| {
+            if option_env!("OSR_RENDER_PACKAGED") == Some("1") {
+                return dirs::data_local_dir()
+                    .map(|path| path.join("osr-render"))
+                    .unwrap_or_else(|| PathBuf::from(".osr-render"));
+            }
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        })
 }
 
 /// Finished videos only (and later their thumbnails and sidecar JSON).

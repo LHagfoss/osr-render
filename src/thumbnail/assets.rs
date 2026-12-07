@@ -18,12 +18,6 @@ const FALLBACKS: &[&str] = &[
     "/System/Library/Fonts/AppleSDGothicNeo.ttc",
     "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
 ];
-/// Used first when Nunito cannot be downloaded.
-const SYSTEM_MAIN: &[&str] = &[
-    "/System/Library/Fonts/Supplemental/Arial Rounded Bold.ttf",
-    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-];
-
 fn font_file(path: &Path) -> Option<fontdue::Font> {
     let bytes = std::fs::read(path).ok()?;
     let settings = fontdue::FontSettings {
@@ -42,7 +36,11 @@ impl Face {
     fn new(main: Option<fontdue::Font>) -> Face {
         let mut fonts: Vec<_> = main.into_iter().collect();
         if fonts.is_empty() {
-            fonts.extend(SYSTEM_MAIN.iter().find_map(|p| font_file(Path::new(p))));
+            fonts.extend(
+                crate::font::system_fonts()
+                    .iter()
+                    .find_map(|p| font_file(p)),
+            );
         }
         fonts.extend(FALLBACKS.iter().filter_map(|p| font_file(Path::new(p))));
         Face { fonts }
