@@ -11,3 +11,7 @@ assets/test/*
 .DS_Store
 credentials.env
 .env
+
+# Local project notes
+/PROJECT_PLAN.md
+/PROGRESS.md
