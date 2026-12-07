@@ -1,0 +1,177 @@
+# PROGRESS.md
+
+Read this first every session. Update it at the end of every milestone or
+session (see `AGENTS.md` › Session start and end).
+
+## Status
+
+**Phase:** 2. M1–M3 done; most of M4 and M5 done (2026-12-07): skins, presets,
+batch, judging, HUD (combo/accuracy/pp), judgement popups, hitsounds, slider
+ticks, agent skill. Advanced HUD (2026-12-07): lazer score, rolling numbers,
+key overlay, hit error bar + UR, animated result screen, background blur +
+parallax. Left: osu! API auth, sidecar JSON, clips around misses,
+thumbnails, skill symlink.
+
+## What works
+
+Commands (all take `--json`; `render`/`batch` stream JSON-lines progress):
+
+- `osr-render render <osr>`: picks a preset (`--preset`, else
+  `config.toml` `[mod_presets]` by replay mod, else `default_preset`), loads
+  the skin, judges the replay, mixes hitsounds, renders to
+  `out/{player} - {artist} - {title} [{diff}] +{mods}.mp4`. Every preset field
+  has a flag override (see `skill/SKILL.md`). `--debug-frame` writes a PNG to
+  `debug/`.
+- `osr-render batch <osr>...`: one JSON result line per replay.
+- `osr-render preset list|show <name>`; presets in
+  `~/.config/osr-render/presets/` (user has `nomod` = Aristia, `dt` = Rafis
+  HDDT; `config.toml` maps DT/NC → `dt`, default `nomod`). Built-ins:
+  `preview`, `default`, `final`.
+- `osr-render skin list|add <osk> --name`; skins in `skins/` (`aristia`,
+  `rafis-hddt` installed).
+- `osr-render inspect <osr>`: header info plus `simulated` (our judging, acc,
+  pp, `matches_header`). Judged counts equal the header on 4 of 5 test
+  replays; Bravely You is one 300/100 off (press exactly on the window edge;
+  replay frame times are rounded to 1 ms, so it cannot be decided).
+- `osr-render fetch <osr>`, `osr-render doctor`.
+
+Rendering: skin textures (hitcircle/overlay/sliderstartcircle, approach,
+default-N with HitCircleOverlap, sliderb rotated along travel, follow circle
+while tracking, reversearrow rotated, sliderscorepoint ticks, cursor +
+cursortrail (dense long trail) + cursormiddle, hit0/50/100/300 popups,
+spinner-circle/approachcircle), skin.ini colours (combo, SliderBorder,
+SliderTrackOverride), lazer-style translucent slider body gradient. Hit
+circles burst on the real hit time, fade on miss. HUD (Arial Rounded Bold,
+numbers roll like an odometer): combo bottom-left; lazer score, accuracy, pp
+top-right; key overlay right (press bars, counts, tapping BPM); hit error bar
+with UR bottom-centre; 7 s animated result screen with official header
+numbers (`--debug-frame result:2500` to check it). Background blurred (CPU,
+once) with cursor parallax. Playfield border removed.
+Built-in SDF look is the fallback (`skin = "none"`).
+
+Audio: music (DT/HT `atempo`) + a hitsound track mixed in Rust (beatmap
+custom samples → skin samples; ticks, repeats, tails only when tracked;
+combobreak at ≥20 combo) and `amix` + `alimiter` in ffmpeg.
+
+Checks: `cargo test` (41 tests), clippy `-D warnings`, `cargo fmt --check`
+all clean.
+
+## What is broken / unknown
+
+- Audio/video sync is correct by construction but still not confirmed by ear
+  (user said it's "SUPER smooth"; no sync complaint so far).
+- Judging vs header on 9 replays: 6 exact; Override +6 300s/−6 100s,
+  Rockefeller +2/−2, Bravely You +1/−1 (misses and 50s always exact). Not
+  explained by window-edge rounding alone (Override has only 3 presses at
+  exactly 32 ms); suspect note-lock or which object a press goes to. Debug
+  next: per-object comparison against a lazer replay of the same score.
+- Max combo is 1 higher than the header on 3 replays (likely one slider tail
+  we count as tracked that lazer did not).
+- NC renders like DT (no pitch shift). No slider-slide/spinner-spin loops.
+- Skin textures are sampled without mipmaps (fine at 1080p; may alias at 720p).
+- Spinner rotation follows the cursor angle, not the accumulated spin.
+- Live score is up to 1.7% above the official one on replays with slider-end
+  misses (our tail judging is too lenient; see Decisions log).
+- HUD font is Arial Rounded Bold from the system (not skinnable by design: user wants
+  a minimal HUD, skin for everything else).
+
+## Exact next step
+
+M4 leftovers: `src/fetch/api.rs` with osu! API v2 client credentials (ask the
+user to create an OAuth app; store via RustCode `request_secret` into
+`~/.config/osr-render/credentials.toml`), checksum lookup so replays without
+an ID in the filename work. Then M5: `--around-miss` clips in `src/job.rs`
+and a thumbnail PNG at the highest combo. Ask before symlinking
+`skill/` into `~/.agents/skills/osr-render`.
+
+## Decisions log
+
+- 2026-12-07: Live score = lazer ScoreProcessor: (500k·acc·comboProgress + 500k·acc⁵·accProgress)·mods, comboProgress = Σ base(max)·√combo / perfect-play sum. Mod multipliers: scores set before 2026-05-28 use OsuScoreMultiplierCalculatorV1 (HD 1.06, DT 1.10), later ones V2 (HD 1.04, DT 1.23). The header's `total_score_without_mods` ratio is NOT the play's multiplier (it gives V2 even for old scores). Shuriken School matches the header exactly; others are within +1.7% (our slider-tail judging is more lenient than lazer: e.g. Say Goodbye lazer has 2 tail misses we don't).
+- 2026-12-07: Result screen shows the header's official numbers (score, counts, combo, rank) and lazer accuracy from `lazer_score_info.statistics`; pp via `rosu_pp::Performance` with those counts. The live HUD uses our simulation, so its last value can differ slightly.
+- 2026-12-07: UI font = Arial Rounded Bold (system), full printable ASCII in a 16×6 atlas of 160 px cells; `src/font.rs` is shared by the atlas and the layout. Rolling digits are clipped in the shader via GLYPH params.yz (screen-y band ±0.42 h).
+- 2026-12-07: Lazer replays only store mouse-button bits, so the key overlay merges K1|M1 and K2|M2 into two lanes.
+- 2026-12-07: Background blur is done once on the CPU (`image::imageops::fast_blur`, sigma = px · img_h/1080) in `job::blur_background`; no per-frame cost. Default 15 px.
+- 2026-12-07: Parallax follows lazer's ParallaxContainer (offset = -(cursor - centre)·amount, zoom 1+amount) with the cursor smoothed by an exponential average (tau 200 ms, 1 s window, 10 ms steps) so it is a pure function of t and works with motion blur. Default amount 0.03 (lazer uses 0.02; slightly stronger so it is noticeable).
+- 2026-12-07: Judgement popups default to 0.7x (`[hud] judgement_size`); background dim default lowered 0.8 → 0.7 now that the background is blurred.
+- 2026-12-07: Rafis' dark slider look is the skin itself (`SliderTrackOverride: 0,0,0`, white ring `sliderb`); not a texture bug.
+- 2026-12-07: `image` without default features (png, jpeg only) to keep
+  build time down.
+- 2026-12-07: dev profile compiles dependencies at `opt-level = 3` so debug
+  runs of wgpu/image are not painfully slow.
+- 2026-12-07: outputs go to `out/` (git-ignored); `assets/test/*` is
+  git-ignored apart from its README.
+- 2026-12-07: `out/` holds only final videos; debug PNGs, test renders and logs go to `debug/` (user found `out/` cluttered).
+- 2026-12-07: renders in `out/`, map cache in `cache/`, skins in `skins/`
+  (all in the repo, git-ignored); only config, presets and credentials live
+  in `~/.config/osr-render/`.
+- 2026-12-07: map data from the osu! API v2 (live) + `osu.ppy.sh/osu/<id>`;
+  `.osz` (audio, background) from a mirror because the official download
+  needs a user session.
+- 2026-12-07: presets change visuals only; gameplay mods always come from
+  the replay.
+- 2026-12-07: v1 extras: agent skill, batch, quality tiers, clips,
+  thumbnails, hit sounds, combo/accuracy HUD.
+
+- 2026-12-07: playfield = height/480 per osu! px, centred, shifted down 8 osu! px
+  (stable). 1080p: scale 2.25, origin (384, 126).
+- 2026-12-07: HR flips the map (y → 384 − y), never the replay frames.
+- 2026-12-07: M1 draws everything with one SDF instanced pipeline (no textures);
+  skins arrive in M3 as a textured kind on the same pipeline.
+- 2026-12-07: replay frame times are map time (also under DT); verified by sync metric.
+- 2026-12-07: lazer mods string/clock rate come from `lazer_score_info` when present.
+
+- 2026-12-07: `.osz` mirror order: osu.direct, beatconnect, catboy, nerinyan
+  (catboy returned 403, nerinyan 404 on set 2279697).
+- 2026-12-07: slider bodies render opaque into a layer with `frag_depth` =
+  distance/radius (Less test), then composite once at the slider's alpha.
+- 2026-12-07: missing audio/background is a warning, not a failure; the JSON
+  result reports `"audio": null`.
+- 2026-12-07: renders are encode-bound; GPU-side YUV conversion would not help
+  (NV12 input benchmarked the same as RGBA).
+
+- 2026-12-07: hit windows are lazer's (80/140/200 − 6/8/10·OD, miss 400) with
+  `<=`. Current lazer floors and subtracts 0.5 (`OsuHitWindows.cs`), but
+  `<=` matched more of these replays: frame times are rounded to 1 ms, so an
+  edge press can't be decided.
+- 2026-12-07: a missed slider tail does not break combo (lazer `IgnoreMiss`);
+  breaking it gave max combo 412 instead of 944 on Life Sux.
+- 2026-12-07: note lock is lazer's StartTimeOrdered policy: a later object is
+  hittable once the previous head is judged or its time has come; a hit misses
+  every earlier unjudged head.
+- 2026-12-07: slider tracking is simulated every 1 ms: key held and cursor
+  within 1 radius to start, 2.4 radii while tracking; tail judged at
+  max(start + duration/2, end − 36 ms).
+- 2026-12-07: live pp from rosu-pp 4 `OsuGradualPerformance` (lazer, slider
+  acc), one `next()` per object with that object's results.
+- 2026-12-07: skin scales: objects at playfield scale · radius/64 per @1x
+  pixel; cursor and spinner at height/768; judgements at 0.75 · playfield
+  scale; combo digits at 0.8 of the circle.
+- 2026-12-07: skin atlas is premultiplied on the CPU; the shader
+  un-premultiplies after linear sampling (no dark fringes).
+- 2026-12-07: skin combo colours win over the beatmap's unless
+  `look.beatmap_colors = true`.
+- 2026-12-07: hitsound default volume 0.3, music 0.7: at 0.6 the Rafis samples
+  were as loud as the music (−15 vs −14 dB mean).
+- 2026-12-07: hitsound track is a temp f32 WAV in `cache/tmp/`, deleted after
+  the encode (audio, not frames; ~35 MB per 100 s).
+
+## Render speed log
+
+| Date | Map | Res/FPS | Blur | Render FPS | Realtime × | Notes |
+|------|-----|---------|------|-----------:|-----------:|-------|
+| 2026-12-07 | Shuriken School [Expert] DTHD | 1080p60 | 8x | 242 | 4.03 | 1854 frames, 7.7 s |
+| 2026-12-07 | Life Sux [Insane] DTHD | 1080p60 | 8x | 265 | 4.41 | 6246 frames, 23.6 s |
+| 2026-12-07 | Say Goodbye [Kuki's Extra] DTHD | 1080p60 | 8x | 249 | 4.15 | 2752 frames, 11.1 s |
+| 2026-12-07 | PADORU [Ren's Extra] DTHD | 1080p60 | 8x | 229 | 3.82 | 1379 frames, 6.0 s |
+| 2026-12-07 | Bravely You [Fycho's Charlotte] DTHD | 1080p60 | 8x | 259 | 4.31 | 3639 frames, 14.1 s |
+| 2026-12-07 | PADORU [Ren's Extra] DTHD | 1080p60 | 1x | 233 | 3.89 | blur costs nothing: encode-bound |
+| 2026-12-07 | Shuriken School [Expert] DTHD | 1080p60 | 8x | 234 | 3.90 | preset dt: Rafis skin, HUD, 435 hitsounds |
+| 2026-12-07 | Life Sux [Insane] DTHD | 1080p60 | 8x | 263 | 4.39 | preset dt, 1527 hitsounds |
+| 2026-12-07 | Say Goodbye [Kuki's Extra] DTHD | 1080p60 | 8x | 246 | 4.10 | preset dt, 638 hitsounds |
+| 2026-12-07 | PADORU [Ren's Extra] DTHD | 1080p60 | 8x | 227 | 3.78 | preset dt, 334 hitsounds |
+| 2026-12-07 | Bravely You [Fycho's Charlotte] DTHD | 1080p60 | 8x | 255 | 4.25 | preset dt, 815 hitsounds |
+| 2026-12-07 | Override [Maruk's Expert] DTHD | 1080p60 | 8x | 262 | 4.37 | preset dt, 1262 hitsounds |
+| 2026-12-07 | Mizuoto to Curtain [Lucid] DTHD | 1080p60 | 8x | 241 | 4.01 | preset dt, 470 hitsounds |
+| 2026-12-07 | Mono Logic [vickcentry's Insane] DTHD | 1080p60 | 8x | 257 | 4.28 | preset dt, 1116 hitsounds |
+| 2026-12-07 | Rockefeller Street [Taeyang's Extra] DTHD | 1080p60 | 8x | 257 | 4.28 | preset dt, 957 hitsounds |
+| 2026-12-07 | Override [Maruk's Expert] DTHD | 1080p60 | 8x | 262 | 4.36 | preset dt + background blur 15 + parallax 0.03: no cost |
