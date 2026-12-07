@@ -1,6 +1,6 @@
 //! The UI font: loaded once, shared by the glyph atlas (render) and text layout (sim).
-//! Inter Bold when it is cached (`fetch::inter`, fetched at the start of a
-//! render), else Arial. Printable ASCII only; other characters are skipped.
+//! Nunito SemiBold when it is cached (`fetch::ui_font`, fetched at the start
+//! of a render), else Arial Rounded. Printable ASCII only; other characters are skipped.
 
 use std::sync::OnceLock;
 
@@ -16,8 +16,8 @@ pub const SIZE_IN_CELL: f32 = 0.72;
 /// Text "height" `h` (what callers pass) is the font size divided by this.
 pub const SIZE_PER_H: f32 = 0.95;
 
-/// Inter weight used for the HUD.
-pub const HUD_WEIGHT: u16 = 700;
+/// UI font weight used for the HUD.
+pub const HUD_WEIGHT: u16 = 600;
 
 const CANDIDATES: &[&str] = &[
     "/System/Library/Fonts/Supplemental/Arial Rounded Bold.ttf",
@@ -34,8 +34,8 @@ pub struct Font {
 pub fn get() -> &'static Font {
     static FONT: OnceLock<Font> = OnceLock::new();
     FONT.get_or_init(|| {
-        let inter = crate::fetch::inter_cached(HUD_WEIGHT);
-        let font = inter
+        let ui = crate::fetch::ui_font_cached(HUD_WEIGHT);
+        let font = ui
             .iter()
             .map(|p| p.as_path())
             .chain(CANDIDATES.iter().map(std::path::Path::new))

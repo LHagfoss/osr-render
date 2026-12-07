@@ -121,6 +121,63 @@ pub fn check_auth() -> Result<bool> {
     Ok(true)
 }
 
+/// Official difficulty attributes (`star_rating`, `max_combo`) of a beatmap
+/// with `mods` at `clock_rate` (needs credentials). Cached per map, mods and
+/// rate. `Ok(None)` without credentials or when osu! does not know the map.
+pub fn attributes(
+    beatmap_id: u64,
+    mods: &[String],
+    clock_rate: f64,
+    offline: bool,
+) -> Result<Option<Value>> {
+    let key = format!("{beatmap_id}-{}-{clock_rate:.3}", mods.concat());
+    let path = api_dir().join("attributes").join(format!("{key}.json"));
+    if let Some(v) = read_json(&path) {
+        return Ok(Some(v));
+    }
+    if offline {
+        return Ok(None);
+    }
+    let Some(creds) = config::credentials() else {
+        return Ok(None);
+    };
+    let speed = |m: &str| matches!(m, "DT" | "NC" | "HT" | "DC");
+    let mods: Vec<Value> = mods
+        .iter()
+        .map(|m| {
+            let default = if matches!(m.as_str(), "HT" | "DC") {
+                0.75
+            } else {
+                1.5
+            };
+            if speed(m) && (clock_rate - default).abs() > 1e-6 {
+                json!({ "acronym": m, "settings": { "speed_change": clock_rate } })
+            } else {
+                json!({ "acronym": m })
+            }
+        })
+        .collect();
+    let http = client()?;
+    let url = format!("{API}/beatmaps/{beatmap_id}/attributes");
+    let resp = http
+        .post(&url)
+        .bearer_auth(token(&http, &creds)?)
+        .header("x-api-version", API_VERSION)
+        .json(&json!({ "mods": mods, "ruleset": "osu" }))
+        .send()
+        .with_context(|| format!("POST {url}"))?;
+    match resp.status() {
+        StatusCode::NOT_FOUND => Ok(None),
+        s if s.is_success() => {
+            let v: Value = resp.json()?;
+            let v = v["attributes"].clone();
+            write_json(&path, &v)?;
+            Ok(Some(v))
+        }
+        s => bail!("POST {url} returned {s}"),
+    }
+}
+
 /// Where a lookup came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {

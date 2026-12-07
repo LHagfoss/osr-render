@@ -87,6 +87,9 @@ Run before calling anything done:
 - `skin/` reads skin folders (`skin.ini`, textures into one atlas, sample
   files); `job.rs` wires one render together (preset → skin → sim → audio →
   render → encode).
+- `thumbnail/` draws the play card on the CPU (thumbnail JPG, the result
+  screen's layers and the HUD's player badge, packed into one overlay
+  texture); `outputs.rs` writes the sidecar JSON, thumbnail and miss clips.
 - `fetch/` is the only code that touches the network; `config/` the only
   code that touches `~/.config/osr-render/`.
 - The CLI is for agents: never prompt, keep `--json` output stable, and
@@ -99,3 +102,10 @@ Conventional Commits: `<type>(<scope>): <imperative summary>`; scopes are
 `parser`, `sim`, `render`, `encode`, `audio`, `fetch`, `config`, `cli`,
 `skill`, `docs`. Commit only when the
 user asks.
+
+## Commits and pull requests
+
+- The user is the only author. No `Co-Authored-By` trailers, "Generated
+  with" lines or any other AI attribution in commit messages or PR bodies:
+  GitHub lists the trailer's account as a contributor.
+- Work on a branch and open a PR; commit or push only when the user asks.

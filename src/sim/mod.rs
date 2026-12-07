@@ -433,7 +433,7 @@ impl Scene {
         let hud_alpha = 1.0 - (into_result / 350.0).clamp(0.0, 1.0) as f32;
         self.draw_judgements(&mut dl.sprites, t);
         self.draw_hit_error(&mut dl.sprites, t, hud_alpha);
-        self.draw_keys(&mut dl.sprites, t, hud_alpha);
+        self.draw_keys(&mut dl.sprites, hud_t, hud_alpha);
         self.draw_hud(&mut dl.sprites, hud_t, hud_alpha);
         if hud_alpha > 0.0 {
             self.draw_cursor(&mut dl.sprites, t);

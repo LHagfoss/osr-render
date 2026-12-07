@@ -200,7 +200,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
     } = crate::load(replay, args.beatmap.as_deref(), offline)?;
     let (preset_name, p) = settings(args, &mod_list(&rep.mods.acronyms))?;
     // The HUD font; cached once, read by `font::get` (Arial if this fails).
-    if let Err(e) = fetch::inter(crate::font::HUD_WEIGHT, offline) {
+    if let Err(e) = fetch::ui_font(crate::font::HUD_WEIGHT, offline) {
         eprintln!("warning: HUD font: {e:#}");
     }
     let (width, height) = (p.video.width.unwrap(), p.video.height.unwrap());
@@ -246,7 +246,20 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
     } else {
         0.0
     };
-    let final_sum = summary(&scene, &rep);
+    let mut final_sum = summary(&scene, &rep);
+    // osu!'s own star rating (with mods) when known; rosu-pp can lag behind.
+    if let Some(id) = online.beatmap_id {
+        match fetch::api::attributes(
+            id,
+            &mod_list(&rep.mods.acronyms),
+            rep.mods.clock_rate,
+            offline,
+        ) {
+            Ok(Some(a)) => final_sum.stars = a["star_rating"].as_f64().or(final_sum.stars),
+            Ok(None) => {}
+            Err(e) => eprintln!("warning: star rating lookup: {e:#}"),
+        }
+    }
     if result_ms > 0.0 {
         scene.result = Some(final_sum.clone());
     }
@@ -297,10 +310,13 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
     scene.background_dim = p.look.background_dim.unwrap().clamp(0.0, 1.0);
     scene.parallax = p.look.parallax.unwrap().clamp(0.0, 0.2);
 
-    // The play card: the thumbnail, and the result screen's layers.
+    // The play card: the thumbnail, the result screen's layers and the HUD's
+    // player badge.
     let want_thumb = !args.no_thumbnail && args.debug_frame.is_none();
-    let assets = (want_thumb || result_ms > 0.0)
-        .then(|| thumbnail::Assets::load(&thumbnail::mods::split(&final_sum.mods), offline));
+    let assets = Some(thumbnail::Assets::load(
+        &thumbnail::mods::split(&final_sum.mods),
+        offline,
+    ));
     // osu!'s own pp for the play when known (pp formulas change over time).
     let mut shown = final_sum.clone();
     shown.pp = online.pp.or(shown.pp);
@@ -322,14 +338,11 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         clock_rate: scene.mods.clock_rate,
         assets: a,
     });
-    let overlay = match (&card_info, result_ms > 0.0) {
-        (Some(info), true) => {
-            let (img, parts) = thumbnail::card::build(&shown, info, width, height);
-            scene.card = parts;
-            Some(img)
-        }
-        _ => None,
-    };
+    let overlay = card_info.as_ref().map(|info| {
+        let (img, parts) = thumbnail::card::build(&shown, info, width, height);
+        scene.card = parts;
+        img
+    });
 
     let s = scene.judgements.state_at(f64::MAX);
     let final_pp = scene.pp.last().map(|x| x.1);

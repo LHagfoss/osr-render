@@ -16,6 +16,8 @@ pub enum Part {
     Rank,
     Pp,
     Score,
+    /// The HUD's small avatar and name (not part of the result screen).
+    Badge,
 }
 
 impl Part {
@@ -122,6 +124,7 @@ impl Scene {
         let lift = 28.0 * h / 720.0;
         for c in &self.card {
             let start = match c.part {
+                Part::Badge => continue,
                 Part::Map => 200.0,
                 Part::Player => 380.0,
                 Part::Row => 560.0,
@@ -161,7 +164,7 @@ impl Scene {
     }
 }
 
-fn overlay(c: &CardPart, center: [f32; 2], scale: f32, alpha: f32) -> Sprite {
+pub(super) fn overlay(c: &CardPart, center: [f32; 2], scale: f32, alpha: f32) -> Sprite {
     Sprite {
         center,
         half: [c.half[0] * scale, c.half[1] * scale],

@@ -6,18 +6,21 @@ with skin, hitsounds, motion blur, a live HUD and an animated result screen.
 Rust + wgpu (Metal) + ffmpeg `h264_videotoolbox`. About 4x realtime at 1080p60
 on Apple Silicon.
 
-![Gameplay](docs/gameplay.gif)
+<p align="center">
+  <img src="docs/gameplay.webp" width="100%" alt="Gameplay">
+</p>
 
 | Gameplay | Result screen |
 | --- | --- |
-| ![Gameplay](docs/gameplay.jpg) | ![Result](docs/result.jpg) |
+| ![Gameplay](docs/gameplay.png) | ![Result](docs/result.png) |
 
 ## Features
 
 - osu! skins (`.osk`), hitsounds, 8x sub-frame motion blur
 - Blurred background with cursor parallax
-- Lazer score, accuracy and pp, with odometer-style rolling numbers
-- Key overlay with press counts and tapping BPM, hit error bar with UR
+- Lazer score, accuracy and pp that count smoothly toward each new value
+- Player avatar and name, live rank next to the accuracy, key overlay with
+  press counts, live 300/100/50/miss counts, hit error bar with UR
 - Animated result screen with the replay's official numbers
 - Presets per mod (e.g. one skin for nomod, another for DT)
 
@@ -63,7 +66,14 @@ osr-render render replay.osr --debug-frame mid
 Videos go to `out/<player> - <artist> - <title> [<diff>] +<mods>.mp4`, with a
 `.json` (play details, miss times, links) and a `.jpg` thumbnail with lazer's mod icons and the 300/100/50/miss counts next to them.
 
-![Thumbnail](docs/thumbnail.jpg)
+![Thumbnail](docs/thumbnail.png)
+
+If an exported MP4 plays sideways while its frames are upright, clear its
+display rotation without re-encoding the video or audio:
+
+```sh
+ffmpeg -display_rotation:v:0 0 -i sideways.mp4 -map 0 -c copy -movflags +faststart upright.mp4
+```
 
 Every command takes `--json` for machine-readable output; `render` streams
 progress lines. Useful render flags:
@@ -142,6 +152,6 @@ Agents working in this repo: read `AGENTS.md`, `PROGRESS.md` and
 ## Credits
 
 Mod icons are from [ppy/osu-resources](https://github.com/ppy/osu-resources)
-(CC-BY-NC 4.0), downloaded on first use and not included here. Thumbnail
-font: [Inter](https://rsms.me/inter/) (OFL). osu! is a trademark of ppy Pty Ltd;
+(CC-BY-NC 4.0), downloaded on first use and not included here. Font:
+[Nunito](https://fonts.google.com/specimen/Nunito) (OFL). osu! is a trademark of ppy Pty Ltd;
 this project is not affiliated with it.

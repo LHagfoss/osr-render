@@ -55,7 +55,9 @@ impl Replay {
             if let Some(rate) = info.mods.clock_rate() {
                 mods.clock_rate = rate;
             }
-            mods.acronyms = info.mods.to_string();
+            // An empty lazer mod list displays as "NM"; keep it empty like stable.
+            let acr = info.mods.to_string();
+            mods.acronyms = if acr == "NM" { String::new() } else { acr };
         }
         let frames = absolute_frames(&r.replay_data);
         Ok(Self {

@@ -1,8 +1,12 @@
-//! Judgement popups, the minimal HUD (combo, accuracy, pp) and the cursor.
+//! Judgement popups, the minimal HUD (combo, score, accuracy with the live
+//! rank, pp, the player badge and the running 300/100/50/miss) and the cursor.
 
 use super::judge::{EventKind, Hit};
+use super::keys::shape;
+use super::result::{Part, rank_display};
 use super::text::{self, Style};
-use super::{Scene, Sprite, cursor, kind, push_text};
+use super::{Scene, Sprite, cursor, kind, push_text, score};
+use crate::font;
 use crate::skin::tex;
 
 /// How long a 300/100/50/miss popup stays on screen, real ms.
@@ -11,10 +15,18 @@ const POPUP_MS: f64 = 800.0;
 fn ease_out(x: f32) -> f32 {
     1.0 - (1.0 - x).powi(3)
 }
-const TRAIL_MS: f64 = 110.0;
+/// Cursor trail: one sprite per step, each fading over `TRAIL_MS` (map ms).
+const TRAIL_MS: f64 = 80.0;
 /// Time constant of the score/accuracy/pp counters, real ms.
 const COUNTER_TAU_MS: f64 = 90.0;
-const TRAIL_STEP_MS: f64 = 1.5;
+const TRAIL_STEP_MS: f64 = 4.0;
+/// lazer's `OsuColour.ForHitResult` for Great, Ok, Meh and Miss.
+pub const JUDGEMENT_COLORS: [(&str, [f32; 3]); 4] = [
+    ("300", [0.4, 0.8, 1.0]),
+    ("100", [0.533, 0.702, 0.0]),
+    ("50", [1.0, 0.8, 0.133]),
+    ("miss", [0.929, 0.067, 0.129]),
+];
 
 impl Scene {
     pub(super) fn draw_judgements(&self, out: &mut Vec<Sprite>, t: f64) {
@@ -149,13 +161,34 @@ impl Scene {
             let h = 22.0;
             let v = |i: usize| self.judgements.states[i].accuracy(self.lazer) * 100.0;
             let shown = text::smoothed(&self.event_t, 100.0, v, t, tau);
-            self.hud_text(
+            let acc = format!("{shown:.2}%");
+            let cy = y + h * ui / 2.0;
+            self.hud_text(out, &acc, [right, cy], h, 1, alpha);
+            // The rank the play would get right now, as a small pill.
+            let silver = self.mods.hidden || self.mods.flashlight;
+            let rank = score::rank(cur.accuracy(self.lazer), cur.misses, silver);
+            let rank = if n == 0 {
+                if silver { "XH" } else { "X" }
+            } else {
+                rank
+            };
+            let (letter, [r, g, b]) = rank_display(rank);
+            let lh = h * ui * 0.62;
+            let ph = h * ui * 0.95;
+            let pw = font::get().width(letter, lh) + ph * 0.75;
+            let px = right - font::get().width(&acc, h * ui) - 8.0 * ui - pw / 2.0;
+            out.push(shape(
+                [px, cy],
+                [pw / 2.0, ph / 2.0],
+                ph * 0.32,
+                0.0,
+                [r, g, b, 0.95 * alpha],
+            ));
+            text::push(
                 out,
-                &format!("{shown:.2}%"),
-                [right, y + h * ui / 2.0],
-                h,
-                1,
-                alpha,
+                letter,
+                [px, cy],
+                Style::new(lh, [0.06, 0.07, 0.1, alpha], 0),
             );
             y += h * ui + 4.0 * ui;
         }
@@ -171,6 +204,44 @@ impl Scene {
                 alpha,
             );
         }
+        // Player avatar and name, top-left (pre-drawn into the overlay texture).
+        if let Some(c) = self.card.iter().find(|c| c.part == Part::Badge) {
+            out.push(super::result::overlay(c, c.center, 1.0, alpha));
+        }
+        if self.look.keys {
+            self.draw_counts(out, cur, alpha);
+        }
+    }
+
+    /// Running 300/100/50/miss as one row, bottom-right.
+    fn draw_counts(&self, out: &mut Vec<Sprite>, cur: super::judge::State, alpha: f32) {
+        let ui = self.ui;
+        let f = font::get();
+        let (lh, nh) = (12.0 * ui, 17.0 * ui);
+        let y = self.height - 14.0 * ui - nh / 2.0;
+        let mut x = self.width - 14.0 * ui;
+        let counts = [cur.n300, cur.n100, cur.n50, cur.misses];
+        for ((label, [r, g, b]), v) in JUDGEMENT_COLORS.iter().zip(counts).rev() {
+            let dim = if v == 0 { 0.45 } else { 1.0 };
+            let num = v.to_string();
+            let shadow = [0.0, 0.0, 0.0, 0.5 * alpha * dim];
+            let off = (nh * 0.05).max(1.0);
+            text::push(out, &num, [x + off, y + off], Style::new(nh, shadow, 1));
+            text::push(
+                out,
+                &num,
+                [x, y],
+                Style::new(nh, [1.0, 1.0, 1.0, 0.95 * alpha * dim], 1),
+            );
+            x -= f.width(&num, nh) + 5.0 * ui;
+            text::push(
+                out,
+                label,
+                [x, y],
+                Style::new(lh, [*r, *g, *b, alpha * dim], 1),
+            );
+            x -= f.width(label, lh) + 16.0 * ui;
+        }
     }
 
     pub(super) fn draw_cursor(&self, out: &mut Vec<Sprite>, t: f64) {
@@ -182,14 +253,18 @@ impl Scene {
         };
         let s = self.ui * self.look.cursor_size;
         if self.region(tex::TRAIL).is_some() {
+            // Like osu!: separate trail sprites left at fixed moments, each
+            // fading out where it was placed (so motion blur does not smear them).
+            let last = (t / TRAIL_STEP_MS).floor() * TRAIL_STEP_MS;
             let n = (TRAIL_MS / TRAIL_STEP_MS) as usize;
-            for k in (1..=n).rev() {
-                let p = self.px(cursor::position_at(
-                    &self.frames,
-                    t - k as f64 * TRAIL_STEP_MS,
-                ));
-                let f = 1.0 - k as f32 / (n as f32 + 1.0);
-                out.extend(self.tex(tex::TRAIL, p, s, [1.0, 1.0, 1.0, f * 0.6], 0.0));
+            for k in (0..n).rev() {
+                let at = last - k as f64 * TRAIL_STEP_MS;
+                let f = (1.0 - (t - at) / TRAIL_MS).clamp(0.0, 1.0) as f32;
+                if f <= 0.0 {
+                    continue;
+                }
+                let p = self.px(cursor::position_at(&self.frames, at));
+                out.extend(self.tex(tex::TRAIL, p, s, [1.0, 1.0, 1.0, f * 0.7], 0.0));
             }
         }
         let expand = if pressed && skin.ini.cursor_expand {

@@ -54,6 +54,7 @@ pub fn rect(part: Part) -> [f32; 4] {
         Part::Rank => [820.0, 140.0, 460.0, 360.0],
         Part::Pp => [820.0, 520.0, 460.0, 126.0],
         Part::Score => [820.0, 646.0, 460.0, 50.0],
+        Part::Badge => [6.0, 4.0, 360.0, 44.0],
     }
 }
 
@@ -201,6 +202,25 @@ fn draw_part(c: &mut Canvas, part: Part, sum: &Summary, info: &Info) {
                 );
             }
         }
+        Part::Badge => {
+            let (x, y, size) = (12.0, 9.0, 28.0);
+            let name_x = match &info.avatar {
+                Some(av) => {
+                    c.avatar(av, [x, y], size);
+                    x + size + 9.0
+                }
+                None => x,
+            };
+            let name = fit(&a.body, &sum.player, 17.0, 280.0);
+            c.shadowed(
+                &a.body,
+                &name,
+                [name_x, y + size / 2.0 + 6.0],
+                17.0,
+                dim(0.9),
+                -1,
+            );
+        }
         Part::Score => {
             if sum.score > 0 {
                 let s = grouped(sum.score);
@@ -233,10 +253,12 @@ pub fn draw(sum: &Summary, info: &Info) -> RgbaImage {
     c.img
 }
 
-/// Each part on its own transparent canvas at `k` output px per logical px.
+/// Each part (and the HUD badge) on its own transparent canvas at `k` output
+/// px per logical px.
 pub fn layers(sum: &Summary, info: &Info, k: f32) -> Vec<(Part, Canvas)> {
     Part::ALL
         .iter()
+        .chain(&[Part::Badge])
         .map(|&part| {
             let mut c = Canvas::new(rect(part), k);
             draw_part(&mut c, part, sum, info);
@@ -297,7 +319,7 @@ mod tests {
                 <= 300.0
         );
         let l = layers(&sample(), &info, 1.5);
-        assert_eq!(l.len(), Part::ALL.len());
+        assert_eq!(l.len(), Part::ALL.len() + 1);
         assert_eq!(l[0].1.img.width(), (780.0f32 * 1.5).ceil() as u32);
     }
 

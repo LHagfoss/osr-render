@@ -44,7 +44,7 @@ spinner-circle/approachcircle), skin.ini colours (combo, SliderBorder,
 SliderTrackOverride), lazer-style translucent slider body gradient. Hit
 circles burst on the real hit time, fade on miss. HUD (Arial Rounded Bold,
 numbers roll like an odometer): combo bottom-left; lazer score, accuracy, pp
-top-right; key overlay right (press bars, counts, tapping BPM); hit error bar
+top-right; key overlay right (rounded key lines, presses that stretch while held, counts); avatar + name top-left; live rank pill by the accuracy; 300/100/50/miss row bottom-right; hit error bar
 with UR bottom-centre; 7 s animated result screen with official header
 numbers (`--debug-frame result:2500` to check it). Background blurred (CPU,
 once) with cursor parallax. Playfield border removed.
@@ -89,6 +89,15 @@ Check a render: `osr-render render <osr>` writes `.mp4`, `.json`, `.jpg` in
 
 ## Decisions log
 
+- 2026-12-07: The local mrekk MP4 had a −90° display matrix. Cleared it with
+  `ffmpeg -display_rotation:v:0 0 -i input.mp4 -map 0 -c copy -movflags +faststart output.mp4`.
+  `ffprobe` confirmed upright 1920×1080 playback with no rotation matrix, and
+  FFmpeg stream hashes matched for video and audio. A fresh two-second
+  render with `--start 99 --end 101` had no rotation matrix. The README WebP was upright.
+
+- 2026-12-07: HUD avatar + name is a `Part::Badge` layer in the result card's overlay texture (the GPU has no other way to show the avatar), so the overlay is now always built. Key presses are anchored at their press time (left edge) and stretch to the key while held; centring them made new presses sit still until release (looked frozen). Cursor trail = separate sprites on a fixed 4 ms grid fading over 80 ms, like osu!'s per-frame trail; the old dense 1.5 ms ribbon looked too smooth and the grid keeps motion blur from smearing it.
+- 2026-12-07: UI font is Nunito (OFL, rounded; fontsource pinned 5.3.1): HUD 600, card body 500 and heavy 700, replacing Inter at the user's request for a rounder, thinner look. The key overlay draws at the HUD time (no motion blur) so its counts never smear; tapping BPM was removed.
+- 2026-12-07: Star rating on the card/sidecar comes from osu!'s `POST /beatmaps/{id}/attributes` (mods as objects, `speed_change` for custom rates; cached in `cache/api/attributes/`): rosu-pp 4.0.1 gives 10.20 vs osu!'s 10.40 on flameflower [Fatal (old)]. Lazer writes an empty mod list as "NM"; the parser maps it to "" so no fake NM icon or `+NM` filename. A hit that force-misses earlier circles emits the misses before the hit (same timestamp, stable sort), else max combo is one too high (mrekk flameflower: 588 vs 587).
 - 2026-12-07: Thumbnail is drawn on the CPU (fontdue + `image`), not a video frame: a frame needs the GPU and the HUD-free gameplay frame says little. It shows osu!'s official pp when the API has it (rosu-pp today gives e.g. 375 vs 393 for Override). Sidecar/thumbnail names are `<video stem>.json/.jpg` built by string, not `with_extension` (titles like "Sped Up Ver.)" contain dots). Cached avatars have no extension, so decode with `ImageReader::with_guessed_format`. Miss clips = `Judgements::miss_times` (object misses + combo drops), ±N real seconds (×clock rate in map time), merged, clamped before the result screen.
 
 - 2026-12-07: osu! API: client credentials grant (scope public), token cached in `cache/api/token.json` until expiry. Credentials live in git-ignored `credentials.env` (repo root, because RustCode `request_secret` only writes inside the workspace; `~/.config/osr-render/credentials.env` also read) or env vars. Beatmap lookup order: `--beatmap` → `cache/api/beatmaps/<md5>.json` → `/beatmaps/lookup?checksum=` → mirrors `osu.direct|catboy.best /api/v2/md5/<md5>` (no key; catboy needs a User-Agent) → the score's beatmap → filename ID. Score from lazer `online_id` (else filename) via `/scores/<id>` with `x-api-version: 20240529`; it already embeds `user`, `beatmap` and `beatmapset`, so one request gives everything. Lookup failures only warn.
