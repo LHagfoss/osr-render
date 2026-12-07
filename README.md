@@ -50,7 +50,9 @@ Add the installer directory (`~/.local/bin` by default) to PATH. Use
 
 Install FFmpeg on PATH with VideoToolbox or libx264 support. Rendering needs
 a compatible graphics driver for Metal on macOS, Vulkan on Linux, or
-DirectX 12/Vulkan on Windows. Run `osr-render doctor` to check your setup.
+DirectX 12/Vulkan on Windows. On a minimal Linux install, install a system
+font such as `fonts-dejavu-core` on Debian or Ubuntu for offline text rendering.
+Run `osr-render doctor` to check your setup.
 
 Released builds store videos, skins, and caches under the OS's local user-data
 directory in `osr-render`. Run `osr-render doctor` to see the exact paths.
