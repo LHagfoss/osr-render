@@ -6,12 +6,50 @@ use image::RgbaImage;
 
 use super::intro::{self, IntroInfo};
 use super::{Info, layers, rect};
-use crate::sim::result::{CardPart, Summary};
+use crate::sim::layout::{Aspect, Layout};
+use crate::sim::result::{CardPart, Part, Summary};
 
 const PAD: u32 = 2;
 
-/// Overlay texture and the layers in it, for a `width`×`height` video. The
-/// 1280×720 design is scaled to the video height and centred horizontally.
+/// Portrait design widths in logical px: the widest result layer (Row, 900)
+/// and the intro layers (1112) plus margins span the video width.
+const PORTRAIT_CARD_W: f32 = 1000.0;
+const PORTRAIT_INTRO_W: f32 = 1200.0;
+
+/// Top-left of a layer in output px on a portrait (9:16) video. Result
+/// layers stack in one column (rank, pp, score centred; the rest left
+/// aligned), the intro stack is centred where the playfield is, and the
+/// player badge sits bottom-left beside the key overlay.
+fn portrait_pos(part: Part, size: (u32, u32), width: u32, height: u32) -> [f32; 2] {
+    let (w, h) = (width as f32, height as f32);
+    let (pw, ph) = (size.0 as f32, size.1 as f32);
+    let k = w / PORTRAIT_CARD_W;
+    let centred = (w - pw) / 2.0;
+    match part {
+        Part::Rank => [centred, 150.0 * k],
+        Part::Pp => [centred, 520.0 * k],
+        Part::Score => [centred, 646.0 * k],
+        Part::Player => [50.0 * k, 730.0 * k],
+        Part::Map => [50.0 * k, 900.0 * k],
+        Part::Row => [50.0 * k, 1100.0 * k],
+        Part::Counts => [50.0 * k, 1210.0 * k],
+        Part::Badge => {
+            let l = Layout::new(width, height);
+            [14.0 * l.ui, l.keys[1] - ph / 2.0]
+        }
+        Part::IntroBanner | Part::IntroTitle | Part::IntroStats | Part::IntroMeta => {
+            // The intro rects span y 76..710 of 720; centre that block at 43%.
+            let ki = w / PORTRAIT_INTRO_W;
+            let r = rect(part);
+            let dy = h * 0.43 - (76.0 + 710.0) / 2.0 * ki;
+            [centred, r[1] * ki + dy]
+        }
+    }
+}
+
+/// Overlay texture and the layers in it, for a `width`×`height` video. In
+/// 16:9 the 1280×720 design is scaled to the video height and centred
+/// horizontally; in 9:16 the layers are rearranged by `portrait_pos`.
 pub fn build(
     sum: &Summary,
     info: &Info,
@@ -19,11 +57,18 @@ pub fn build(
     width: u32,
     height: u32,
 ) -> (RgbaImage, Vec<CardPart>) {
-    let k = height as f32 / super::H as f32;
+    let portrait = Aspect::of(width, height) == Aspect::Portrait;
+    let (k, k_intro) = if portrait {
+        let w = width as f32;
+        (w / PORTRAIT_CARD_W, w / PORTRAIT_INTRO_W)
+    } else {
+        let k = height as f32 / super::H as f32;
+        (k, k)
+    };
     let x_off = (width as f32 - super::W as f32 * k) / 2.0;
     let mut parts = layers(sum, info, k);
     if let Some(ii) = intro_info {
-        parts.extend(intro::layers(ii, k));
+        parts.extend(intro::layers(ii, k_intro));
     }
     let tw = parts.iter().map(|(_, c)| c.img.width()).max().unwrap_or(1);
     let th: u32 = parts.iter().map(|(_, c)| c.img.height() + PAD).sum();
@@ -41,10 +86,15 @@ pub fn build(
                 image::Rgba([pre(p[0]), pre(p[1]), pre(p[2]), p[3]]),
             );
         }
-        let r = rect(*part);
+        let [x, y0] = if portrait {
+            portrait_pos(*part, (w, h), width, height)
+        } else {
+            let r = rect(*part);
+            [x_off + r[0] * k, r[1] * k]
+        };
         out.push(CardPart {
             part: *part,
-            center: [x_off + r[0] * k + w as f32 / 2.0, r[1] * k + h as f32 / 2.0],
+            center: [x + w as f32 / 2.0, y0 + h as f32 / 2.0],
             half: [w as f32 / 2.0, h as f32 / 2.0],
             uv: [
                 0.0,
@@ -89,5 +139,19 @@ mod tests {
         assert!(atlas.height() <= 8192);
         // Centred: a 16:9 video has no horizontal offset.
         assert!((parts[0].center[0] - parts[0].half[0] - 40.0 * 1.5).abs() < 0.01);
+
+        // 9:16: every layer inside the frame and clear of TikTok's top 7% and
+        // bottom 20%; the badge is the exception (it is HUD, beside the keys).
+        let (_, parts) = build(&sum, &info, None, 1080, 1920);
+        for p in parts.iter().filter(|p| p.part != Part::Badge) {
+            let (l, r) = (p.center[0] - p.half[0], p.center[0] + p.half[0]);
+            let (t, b) = (p.center[1] - p.half[1], p.center[1] + p.half[1]);
+            assert!(l >= 0.0 && r <= 1080.0, "{:?} x {l}..{r}", p.part);
+            assert!(
+                t >= 1920.0 * 0.07 && b <= 1920.0 * 0.8,
+                "{:?} y {t}..{b}",
+                p.part
+            );
+        }
     }
 }

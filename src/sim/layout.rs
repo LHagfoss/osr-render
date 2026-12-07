@@ -79,13 +79,16 @@ impl Layout {
         // 512 osu! px plus room for circles on the edges.
         let scale = w / 576.0;
         let pf_h = 384.0 * scale;
-        let pf_top = h * 0.45 - pf_h / 2.0;
+        let pf_top = h * 0.43 - pf_h / 2.0;
         let pf_bottom = pf_top + pf_h;
         let pf = Playfield {
             scale,
             offset: Vec2::new((w - 512.0 * scale) / 2.0, pf_top),
         };
-        let row = |n: f32| pf_bottom + (30.0 + 46.0 * n) * ui;
+        // Circles reach past the playfield edge by their radius (~40 osu! px
+        // at CS 3-4), so the stat rows start below that.
+        let below = pf_bottom + 40.0 * scale;
+        let row = |n: f32| below + (30.0 + 46.0 * n) * ui;
         Self {
             aspect: Aspect::Portrait,
             pf,
@@ -93,7 +96,7 @@ impl Layout {
             hit_error: [w / 2.0, row(0.0)],
             combo: [m, row(1.0)],
             counts: [w - m, row(1.0)],
-            keys: [w - m, row(2.2)],
+            keys: [w - m, row(2.0)],
             stats: [w - m, h * 0.075],
             info: Some([m, h * 0.075]),
             dim_outside: Some([pf_top, pf_bottom]),

@@ -263,7 +263,7 @@ maps or hitsounds-only plus an in-app TikTok sound); face cam wanted.
       counts / keys below, bands outside the playfield darkened.
 - [x] S1b Choose the ratio: `--aspect 16:9|9:16` and `[video] aspect`;
       built-in `tiktok` preset (1080×1920, 60 fps). Update `skill/SKILL.md`.
-- [ ] S2 Tall cards: intro, result screen and the avatar badge redrawn for
+- [x] S2 Tall cards: intro, result screen and the avatar badge redrawn for
       9:16 in `src/thumbnail/` (today they are 16:9 bitmaps scaled to the
       height, cropped at the sides).
 - [ ] S3 9:16 polish: faint playfield edge, mods + stars in the top band,

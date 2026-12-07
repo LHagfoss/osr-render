@@ -57,7 +57,7 @@ osr-render --json batch ~/Downloads/a.osr ~/Downloads/b.osr       # several, one
 
 The user's presets: `nomod` (Aristia skin) and `dt` (Rafis HDDT skin). Built-in
 tiers: `preview` (720p30, no blur, fast), `default` (1080p60, 8x blur, no skin),
-`final` (16x blur, 40 Mbit/s) and `tiktok` (1080×1920 9:16, no intro/result yet).
+`final` (16x blur, 40 Mbit/s) and `tiktok` (1080×1920, 9:16 phone layout).
 
 ### Flags that override the preset for one run
 
@@ -75,8 +75,8 @@ video; `intro:2500` = 2.5 s into the intro, `result:2500` = 2.5 s into the resul
 
 For TikTok / shorts use `--preset tiktok` (1080×1920, 60 fps, 9:16 phone
 layout: playfield fitted to the width, map info and score above it, combo,
-counts, keys and hit error below, outside darkened). The 9:16 intro and
-result screen are not built yet, so that preset turns them off.
+counts, keys, player badge and hit error below, outside darkened; the intro
+and result screen are rearranged into one column).
 `--aspect 9:16` (or `16:9`) works with any preset: it fixes the shape and the
 shorter of width/height sets the size (`--preset preview --aspect 9:16` is
 720×1280). Other ratios are an error (exit 1). Without `aspect`, width ×

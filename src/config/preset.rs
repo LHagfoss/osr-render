@@ -224,12 +224,6 @@ fn builtin(name: &str) -> Option<Preset> {
                 height: Some(1920),
                 ..Default::default()
             },
-            // The intro and result cards are 16:9 bitmaps until M6 S2.
-            hud: HudCfg {
-                intro_screen: Some(false),
-                result_screen: Some(false),
-                ..Default::default()
-            },
             ..Default::default()
         }),
         _ => None,
@@ -445,7 +439,7 @@ mod tests {
         let mut p = resolve(&d, "tiktok").unwrap();
         p.video.apply_aspect().unwrap();
         assert_eq!((p.video.width, p.video.height), (Some(1080), Some(1920)));
-        assert_eq!((p.video.fps, p.hud.intro_screen), (Some(60), Some(false)));
+        assert_eq!((p.video.fps, p.hud.intro_screen), (Some(60), Some(true)));
         let _ = std::fs::remove_dir_all(&d);
     }
 
