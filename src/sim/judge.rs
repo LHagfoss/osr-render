@@ -251,15 +251,8 @@ pub fn judge(objects: &[HitObject], frames: &[Frame], p: &Params) -> Judgements 
                 {
                     continue;
                 }
-                judged[i] = true;
-                result[i] = hit;
-                events.push(Event {
-                    t: f.t,
-                    obj: i,
-                    kind: EventKind::Object(hit),
-                    pos: o.pos,
-                });
-                // Hitting an object misses every earlier unjudged one.
+                // Hitting an object misses every earlier unjudged one, first (lazer
+                // breaks the combo before the hit counts; the sort below is stable).
                 for &j in &heads[first_open..] {
                     if j >= i {
                         break;
@@ -274,6 +267,14 @@ pub fn judge(objects: &[HitObject], frames: &[Frame], p: &Params) -> Judgements 
                         });
                     }
                 }
+                judged[i] = true;
+                result[i] = hit;
+                events.push(Event {
+                    t: f.t,
+                    obj: i,
+                    kind: EventKind::Object(hit),
+                    pos: o.pos,
+                });
                 break;
             }
         }
@@ -502,6 +503,18 @@ mod tests {
         let j = judge(&objs, &frames, &P);
         assert_eq!(j.result, vec![Hit::Great, Hit::Great]);
         assert_eq!(j.state_at(2000.0).max_combo, 2);
+    }
+
+    #[test]
+    fn early_hit_breaks_combo_before_counting() {
+        // The first circle is skipped; hitting the second while the first's
+        // window is still open misses the first, then the hit keeps combo 1.
+        let objs = [circle(1000.0, 100.0), circle(1050.0, 300.0)];
+        let frames = [frame(1040.0, 300.0, 1), frame(1100.0, 300.0, 0)];
+        let j = judge(&objs, &frames, &P);
+        assert_eq!(j.result, vec![Hit::Miss, Hit::Great]);
+        let s = j.state_at(2000.0);
+        assert_eq!((s.misses, s.combo, s.max_combo), (1, 1, 1));
     }
 
     #[test]
