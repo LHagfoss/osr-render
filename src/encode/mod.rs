@@ -1,0 +1,318 @@
+//! ffmpeg child fed raw RGBA over stdin from a writer thread, with optional music track.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{SyncSender, sync_channel};
+use std::thread::JoinHandle;
+
+use anyhow::{Context, Result};
+
+/// Frames buffered between the renderer and ffmpeg.
+const QUEUE: usize = 6;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Codec {
+    VideoToolbox,
+    X264,
+}
+
+impl Codec {
+    /// Prefer the hardware encoder when ffmpeg has it.
+    pub fn detect() -> Result<Self> {
+        let out = Command::new("ffmpeg")
+            .args(["-hide_banner", "-encoders"])
+            .output()
+            .context("ffmpeg not found on PATH")?;
+        Ok(
+            if String::from_utf8_lossy(&out.stdout).contains("h264_videotoolbox") {
+                Self::VideoToolbox
+            } else {
+                Self::X264
+            },
+        )
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::VideoToolbox => "h264_videotoolbox",
+            Self::X264 => "libx264",
+        }
+    }
+}
+
+pub struct Audio {
+    pub path: PathBuf,
+    /// Map time (ms) shown in the first video frame; audio time equals map time.
+    pub start_ms: f64,
+    /// Clock rate from mods (1.5 for DT).
+    pub rate: f64,
+    pub volume: f64,
+}
+
+pub struct Settings {
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub codec: Codec,
+    pub bitrate: String,
+    pub audio: Option<Audio>,
+    /// Pre-mixed hitsound track starting at the first video frame (exactly video length).
+    pub hitsounds: Option<PathBuf>,
+    /// Where ffmpeg's log goes while encoding (deleted on success).
+    pub log_dir: PathBuf,
+}
+
+pub struct Encoder {
+    tx: Option<SyncSender<Vec<u8>>>,
+    writer: Option<JoinHandle<std::io::Result<()>>>,
+    child: Child,
+    log: PathBuf,
+}
+
+/// `atempo` accepts 0.5..=2.0 per instance; chain for anything outside that.
+fn atempo_chain(mut rate: f64) -> Vec<String> {
+    let mut parts = Vec::new();
+    while rate > 2.0 {
+        parts.push("atempo=2.0".to_string());
+        rate /= 2.0;
+    }
+    while rate < 0.5 {
+        parts.push("atempo=0.5".to_string());
+        rate /= 0.5;
+    }
+    if (rate - 1.0).abs() > 1e-6 {
+        parts.push(format!("atempo={rate:.6}"));
+    }
+    parts
+}
+
+pub fn ffmpeg_args(out: &Path, s: &Settings) -> Vec<String> {
+    let mut a: Vec<String> = [
+        "-hide_banner",
+        "-y",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgba",
+        "-s",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    a.push(format!("{}x{}", s.width, s.height));
+    a.extend([
+        "-framerate".into(),
+        s.fps.to_string(),
+        "-i".into(),
+        "-".into(),
+    ]);
+    let mut inputs = 1;
+    let mut music_label = None;
+    if let Some(au) = &s.audio {
+        if au.start_ms > 0.0 {
+            a.extend(["-ss".into(), format!("{:.3}", au.start_ms / 1000.0)]);
+        }
+        a.extend(["-i".into(), au.path.display().to_string()]);
+        let mut filters = atempo_chain(au.rate);
+        if au.start_ms < 0.0 {
+            let d = (-au.start_ms / au.rate).round() as i64;
+            filters.push(format!("adelay={d}:all=1"));
+        }
+        if (au.volume - 1.0).abs() > 1e-6 {
+            filters.push(format!("volume={:.3}", au.volume));
+        }
+        // Pad with silence so the video, not the song, decides the length.
+        filters.push("apad".to_string());
+        music_label = Some(format!("[{inputs}:a]{}", filters.join(",")));
+        inputs += 1;
+    }
+    let hits_input = s.hitsounds.as_ref().map(|h| {
+        a.extend(["-i".into(), h.display().to_string()]);
+        inputs
+    });
+    let graph = match (music_label, hits_input) {
+        (Some(m), Some(h)) => Some(format!(
+            "{m}[m];[m][{h}:a]amix=inputs=2:normalize=0:duration=shortest,alimiter=limit=0.98:level=0[a]"
+        )),
+        (Some(m), None) => Some(format!("{m}[a]")),
+        (None, Some(h)) => Some(format!("[{h}:a]alimiter=limit=0.98:level=0[a]")),
+        (None, None) => None,
+    };
+    if let Some(g) = graph {
+        a.extend(["-filter_complex".into(), g]);
+        a.extend(
+            [
+                "-map",
+                "0:v",
+                "-map",
+                "[a]",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "192k",
+                "-shortest",
+            ]
+            .map(String::from),
+        );
+    }
+    a.extend(["-c:v".into(), s.codec.name().into()]);
+    match s.codec {
+        Codec::VideoToolbox => a.extend([
+            "-b:v".into(),
+            s.bitrate.clone(),
+            "-profile:v".into(),
+            "high".into(),
+        ]),
+        Codec::X264 => a.extend(["-preset", "veryfast", "-crf", "18"].map(String::from)),
+    }
+    a.extend(
+        [
+            "-pix_fmt",
+            "yuv420p",
+            "-colorspace",
+            "bt709",
+            "-color_primaries",
+            "bt709",
+            "-color_trc",
+            "bt709",
+            "-movflags",
+            "+faststart",
+        ]
+        .map(String::from),
+    );
+    a.push(out.display().to_string());
+    a
+}
+
+impl Encoder {
+    pub fn spawn(out: &Path, s: &Settings) -> Result<Self> {
+        if let Some(dir) = out.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::create_dir_all(&s.log_dir)?;
+        let name = out
+            .file_name()
+            .map_or_else(|| "render".to_string(), |n| n.to_string_lossy().to_string());
+        let log = s.log_dir.join(format!("{name}.ffmpeg.log"));
+        let log_file = std::fs::File::create(&log)?;
+        let mut child = Command::new("ffmpeg")
+            .args(ffmpeg_args(out, s))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::from(log_file))
+            .spawn()
+            .context("starting ffmpeg")?;
+        let mut stdin = child.stdin.take().context("ffmpeg stdin")?;
+        let (tx, rx) = sync_channel::<Vec<u8>>(QUEUE);
+        let writer = std::thread::spawn(move || {
+            for frame in rx {
+                stdin.write_all(&frame)?;
+            }
+            stdin.flush()
+        });
+        Ok(Self {
+            tx: Some(tx),
+            writer: Some(writer),
+            child,
+            log,
+        })
+    }
+
+    pub fn push(&mut self, frame: Vec<u8>) -> Result<()> {
+        let tx = self.tx.as_ref().context("encoder already finished")?;
+        if tx.send(frame).is_err() {
+            return Err(self.failure("ffmpeg stopped accepting frames"));
+        }
+        Ok(())
+    }
+
+    pub fn finish(mut self) -> Result<()> {
+        drop(self.tx.take());
+        let wrote = self.writer.take().map(|w| w.join());
+        let status = self.child.wait()?;
+        if !status.success() {
+            return Err(self.failure(&format!("ffmpeg exited with {status}")));
+        }
+        if let Some(Ok(Err(e))) = wrote {
+            return Err(self.failure(&format!("writing frames: {e}")));
+        }
+        let _ = std::fs::remove_file(&self.log);
+        Ok(())
+    }
+
+    fn failure(&self, msg: &str) -> anyhow::Error {
+        let tail = std::fs::read_to_string(&self.log).unwrap_or_default();
+        let tail: Vec<&str> = tail.lines().rev().take(8).collect();
+        let tail: Vec<&str> = tail.into_iter().rev().collect();
+        anyhow::anyhow!("{msg} (log: {}):\n{}", self.log.display(), tail.join("\n"))
+    }
+}
+
+impl Drop for Encoder {
+    fn drop(&mut self) {
+        if self.tx.is_some() {
+            drop(self.tx.take());
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn atempo_ranges() {
+        assert!(atempo_chain(1.0).is_empty());
+        assert_eq!(atempo_chain(1.5), vec!["atempo=1.500000"]);
+        assert_eq!(atempo_chain(3.0), vec!["atempo=2.0", "atempo=1.500000"]);
+    }
+
+    #[test]
+    fn dt_audio_seeks_and_speeds_up() {
+        let s = Settings {
+            width: 1920,
+            height: 1080,
+            fps: 60,
+            codec: Codec::VideoToolbox,
+            bitrate: "20M".into(),
+            audio: Some(Audio {
+                path: "a.mp3".into(),
+                start_ms: 1500.0,
+                rate: 1.5,
+                volume: 1.0,
+            }),
+            hitsounds: None,
+            log_dir: PathBuf::from("debug"),
+        };
+        let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
+        assert!(a.contains("-ss 1.500 -i a.mp3"), "{a}");
+        assert!(a.contains("[1:a]atempo=1.500000,apad[a]"), "{a}");
+        assert!(a.contains("-c:v h264_videotoolbox -b:v 20M"), "{a}");
+    }
+
+    #[test]
+    fn hitsounds_are_mixed_with_music() {
+        let s = Settings {
+            width: 1280,
+            height: 720,
+            fps: 30,
+            codec: Codec::X264,
+            bitrate: "6M".into(),
+            audio: Some(Audio {
+                path: "a.mp3".into(),
+                start_ms: 0.0,
+                rate: 1.0,
+                volume: 0.7,
+            }),
+            hitsounds: Some("h.wav".into()),
+            log_dir: PathBuf::from("debug"),
+        };
+        let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
+        assert!(a.contains("-i a.mp3 -i h.wav"), "{a}");
+        assert!(a.contains("[1:a]volume=0.700,apad[m];[m][2:a]amix"), "{a}");
+        assert!(a.contains("-map [a]"), "{a}");
+    }
+}
