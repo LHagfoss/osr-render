@@ -5,7 +5,7 @@ session (see `AGENTS.md` › Session start and end).
 
 ## Status
 
-**Phase:** 2. M1–M3 done; most of M4 and M5 done (2026-12-07): skins, presets,
+**Phase:** 2. M6 (TikTok shorts, 9:16) in progress on `proto/aspect-layouts`. M1–M3 done; most of M4 and M5 done (2026-12-07): skins, presets,
 batch, judging, HUD (combo/accuracy/pp), judgement popups, hitsounds, slider
 ticks, agent skill. Advanced HUD (2026-12-07): lazer score, rolling numbers,
 key overlay, hit error bar + UR, animated result screen, background blur +
@@ -59,6 +59,21 @@ all clean.
 
 Live rank icon verified with `cargo run --release -- render assets/test/solo-replay-osu_2327792_4190625453.osr --preset default --skin aristia --debug-frame 30000 --output debug/live-rank-icon.png`. Inspected the S icon beside 98.56% accuracy. Formatting and Clippy pass, with 54 tests passed and one ignored.
 
+## Shorts (M6, in progress)
+
+- 9:16 layout works for gameplay: playfield fitted to the width, map title
+  block and score/acc/pp in the top band, hit error, combo, 300/100/50/miss
+  and keys below, bands outside the playfield darkened (60%, soft edge).
+  Proof: `OSR_RENDER_HOME=<repo> target/release/osr-render --json render
+  assets/test/solo-replay-osu_2327792_4190625453.osr --preset default --skin
+  aristia --width 1080 --height 1920 --debug-frame 30000 --output
+  debug/ratio/vertical-dim.png` (inspected). The same frame at 1920×1080 is
+  pixel-identical to the build before the change.
+- Broken at 9:16: the intro and result screen (16:9 bitmaps, cropped at the
+  sides) and the avatar badge (off-screen). A faint line shows at the top
+  edge of the dim fade (12 flat strips); fix with more strips or in the
+  shader if it shows in video.
+
 ## What is broken / unknown
 
 - Audio/video sync is correct by construction but still not confirmed by ear
@@ -80,7 +95,13 @@ Live rank icon verified with `cargo run --release -- render assets/test/solo-rep
 
 ## Exact next step
 
-All milestone features are in. Open polish, pick with the user:
+M6 (TikTok shorts, see `PROJECT_PLAN.md` › M6) is the active milestone.
+Next: S1b, add `aspect` to `src/config/preset.rs` › the `[video]` struct and a
+`--aspect` flag in `src/main.rs`, plus a built-in `tiktok` preset
+(1080×1920, 60 fps); then S2, a tall version of the intro and result cards in
+`src/thumbnail/card.rs` › `build` and `src/thumbnail/intro.rs`.
+
+Older optional polish:
 1. Slider-tail judging is more lenient than lazer (live score up to +1.7%):
    `src/sim/judge.rs` › `judge`, tail check.
 2. The rank letter on the result screen is a bitmap layer, so it is grown in
@@ -90,6 +111,10 @@ Check a render: `osr-render render <osr>` writes `.mp4`, `.json`, `.jpg` in
 `out/`; `--around-miss 2 -o debug/x.mp4` writes clips to `debug/`.
 
 ## Decisions log
+
+- 2026-12-07: Aspect ratios are hand-placed per ratio in `sim::layout::Layout` (not computed from one formula): portrait when height > width. Portrait scale: playfield = width / 576 (512 osu! px + circle room), HUD `ui` = width / 640, playfield centred at 45% of the height so the bottom ~20% (TikTok caption) stays free.
+- 2026-12-07: Portrait outside-dim ends one circle radius past the playfield plus a 48·ui feather, so circles on the border stay bright; it fades with `intro_hud_alpha`.
+- 2026-12-07: TikTok Content Posting API: unaudited clients can only post privately (max 5 users / 24 h), so `publish` uploads to drafts and the user posts from the app. Highlights only cut a map when it is longer than the account's `max_video_post_duration_sec`.
 
 - Live HUD grades use the skin’s `ranking-*-small` textures to preserve the artwork and silver variants. Missing textures fall back to a colored grade letter.
 

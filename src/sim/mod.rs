@@ -8,6 +8,7 @@ mod hud;
 pub mod intro;
 pub mod judge;
 pub mod keys;
+pub mod layout;
 mod objects;
 pub mod playfield;
 pub mod pp;
@@ -202,6 +203,7 @@ pub struct Scene {
     pub pf: Playfield,
     /// Output height / 768: the scale of skin UI elements (cursor, HUD).
     ui: f32,
+    layout: layout::Layout,
     width: f32,
     height: f32,
     radius_osu: f32,
@@ -275,8 +277,9 @@ impl Scene {
             fade_in: difficulty::fade_in(map.ar),
             radius_osu,
             body,
-            pf: Playfield::new(width, height),
-            ui: height as f32 / 768.0,
+            pf: layout::Layout::new(width, height).pf,
+            ui: layout::Layout::new(width, height).ui,
+            layout: layout::Layout::new(width, height),
             width: width as f32,
             height: height as f32,
             map,
@@ -436,6 +439,7 @@ impl Scene {
                 .with_params([off[0], off[1], zoom, 0.0]);
             bg.half = [1.0e5, 1.0e5];
             dl.sprites.push(bg);
+            self.draw_outside_dim(&mut dl.sprites, t);
         }
         // Later objects are drawn underneath earlier ones.
         for i in (0..self.map.objects.len()).rev() {
@@ -461,6 +465,49 @@ impl Scene {
         }
         dl.mark_sprites(from);
         dl
+    }
+}
+
+impl Scene {
+    /// Portrait: darken the bands above and below the playfield (gameplay only),
+    /// with a soft edge one circle radius past the playfield so objects on the
+    /// border stay bright.
+    fn draw_outside_dim(&self, out: &mut Vec<Sprite>, t: f64) {
+        const DIM: f32 = 0.6;
+        const STEPS: usize = 12;
+        let Some([top, bottom]) = self.layout.dim_outside else {
+            return;
+        };
+        let a = DIM * self.intro_hud_alpha(t);
+        if a <= 0.0 {
+            return;
+        }
+        let pad = self.radius_osu * self.pf.scale;
+        let feather = 48.0 * self.ui;
+        let (top, bottom) = (top - pad, bottom + pad);
+        let w = self.width;
+        let mut band = |y0: f32, y1: f32, alpha: f32| {
+            if y1 > y0 {
+                out.push(keys::shape(
+                    [w / 2.0, (y0 + y1) / 2.0],
+                    [w / 2.0 + 2.0, (y1 - y0) / 2.0],
+                    0.0,
+                    0.0,
+                    [0.0, 0.0, 0.0, alpha],
+                ));
+            }
+        };
+        band(-2.0, top - feather, a);
+        band(bottom + feather, self.height + 2.0, a);
+        // Feather: thin strips whose combined coverage ramps from `a` to 0.
+        let step = feather / STEPS as f32;
+        for i in 0..STEPS {
+            let cover = a * (1.0 - (i as f32 + 0.5) / STEPS as f32);
+            let y = top - feather + i as f32 * step;
+            band(y, y + step, cover);
+            let y = bottom + feather - (i as f32 + 1.0) * step;
+            band(y, y + step, cover);
+        }
     }
 }
 

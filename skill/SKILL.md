@@ -73,6 +73,12 @@ hit error bar or result screen), `--start/--end <map ms>` (clip),
 `--debug-frame <ms|mid|obj:N|intro:MS|result:MS>` (one PNG into `debug/` instead of a
 video; `intro:2500` = 2.5 s into the intro, `result:2500` = 2.5 s into the result screen), `--no-hd-fade`.
 
+Aspect ratio follows the size: `--width 1080 --height 1920` gives the 9:16
+phone layout (playfield fitted to the width, map info and score above it,
+combo, counts, keys and hit error below, outside darkened). The intro and
+result screen are not laid out for 9:16 yet; use `--no-intro --no-result`
+for portrait test renders.
+
 What the video shows by default: a 5 s animated map-stats intro (banner artwork,
 status, star rating, title/artist/diff/mapper, effective CS/AR/OD/HP/BPM/length,
 total plays and mods, with muffled song-preview audio), then gameplay with lazer

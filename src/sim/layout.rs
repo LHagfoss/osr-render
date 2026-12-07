@@ -1,0 +1,125 @@
+//! Where everything goes on screen, per aspect ratio. Each ratio is hand-placed:
+//! landscape is the classic osu! layout, portrait (phone shorts) fits the
+//! playfield to the width and puts stats in bands above and below it.
+
+use super::playfield::Playfield;
+use crate::parser::Vec2;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Aspect {
+    Landscape,
+    Portrait,
+}
+
+impl Aspect {
+    pub fn of(width: u32, height: u32) -> Self {
+        if height > width {
+            Self::Portrait
+        } else {
+            Self::Landscape
+        }
+    }
+}
+
+/// Anchors in output pixels. `ui` is the HUD scale (1.0 = 768 px tall stable UI).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Layout {
+    pub aspect: Aspect,
+    pub pf: Playfield,
+    pub ui: f32,
+    /// Combo text: left edge, vertical centre.
+    pub combo: [f32; 2],
+    /// Score / accuracy / pp column: right edge, top.
+    pub stats: [f32; 2],
+    /// 300/100/50/miss row: right edge, vertical centre.
+    pub counts: [f32; 2],
+    /// Hit error bar centre.
+    pub hit_error: [f32; 2],
+    /// Key overlay: right edge, vertical centre.
+    pub keys: [f32; 2],
+    /// Map title block (portrait only): left edge, top.
+    pub info: Option<[f32; 2]>,
+    /// Portrait only: darken outside this vertical span (playfield top, bottom).
+    pub dim_outside: Option<[f32; 2]>,
+}
+
+impl Layout {
+    pub fn new(width: u32, height: u32) -> Self {
+        match Aspect::of(width, height) {
+            Aspect::Landscape => Self::landscape(width, height),
+            Aspect::Portrait => Self::portrait(width, height),
+        }
+    }
+
+    fn landscape(width: u32, height: u32) -> Self {
+        let (w, h) = (width as f32, height as f32);
+        let ui = h / 768.0;
+        let m = 14.0 * ui;
+        Self {
+            aspect: Aspect::Landscape,
+            pf: Playfield::new(width, height),
+            ui,
+            combo: [m, h - m - 44.0 * ui / 2.0],
+            stats: [w - m, m],
+            counts: [w - m, h - m - 17.0 * ui / 2.0],
+            hit_error: [w / 2.0, h - 26.0 * ui],
+            keys: [w - m, h / 2.0],
+            info: None,
+            dim_outside: None,
+        }
+    }
+
+    /// Phone layout. TikTok covers roughly the top 7%, the bottom 20% (caption)
+    /// and a right-hand column of buttons, so stats sit just outside the
+    /// playfield and above the caption area.
+    fn portrait(width: u32, height: u32) -> Self {
+        let (w, h) = (width as f32, height as f32);
+        let ui = w / 640.0;
+        let m = 14.0 * ui;
+        // 512 osu! px plus room for circles on the edges.
+        let scale = w / 576.0;
+        let pf_h = 384.0 * scale;
+        let pf_top = h * 0.45 - pf_h / 2.0;
+        let pf_bottom = pf_top + pf_h;
+        let pf = Playfield {
+            scale,
+            offset: Vec2::new((w - 512.0 * scale) / 2.0, pf_top),
+        };
+        let row = |n: f32| pf_bottom + (30.0 + 46.0 * n) * ui;
+        Self {
+            aspect: Aspect::Portrait,
+            pf,
+            ui,
+            hit_error: [w / 2.0, row(0.0)],
+            combo: [m, row(1.0)],
+            counts: [w - m, row(1.0)],
+            keys: [w - m, row(2.2)],
+            stats: [w - m, h * 0.075],
+            info: Some([m, h * 0.075]),
+            dim_outside: Some([pf_top, pf_bottom]),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn landscape_keeps_the_classic_playfield() {
+        let l = Layout::new(1920, 1080);
+        assert_eq!(l.aspect, Aspect::Landscape);
+        assert_eq!(l.pf, Playfield::new(1920, 1080));
+        assert_eq!(l.ui, 1080.0 / 768.0);
+    }
+
+    #[test]
+    fn portrait_fits_the_playfield_to_the_width() {
+        let l = Layout::new(1080, 1920);
+        assert_eq!(l.aspect, Aspect::Portrait);
+        let right = l.pf.offset.x + 512.0 * l.pf.scale;
+        assert!(l.pf.offset.x > 0.0 && right < 1080.0);
+        let bottom = l.pf.offset.y + 384.0 * l.pf.scale;
+        assert!(l.hit_error[1] > bottom && l.keys[1] < 1920.0 * 0.8);
+    }
+}

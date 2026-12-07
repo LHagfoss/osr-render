@@ -248,6 +248,46 @@ hit sounds line up with clicks; a 20 s clip renders with correct audio.
 - [x] `cargo test`, `cargo clippy -D warnings` clean.
 - [x] Full render of every test replay; speeds logged.
 
+### M6: TikTok shorts (9:16 + posting)
+Goal: you play, pick a score, and an agent prepares a TikTok-ready video;
+you approve it and it lands in your TikTok drafts. Decisions (2026-12-07):
+TikTok only; the agent prepares and you approve every post; the trigger is
+your pick (no auto-watch); full map unless it is longer than the account's
+`max_video_post_duration_sec`, then cut to the best window; music is decided
+per map (no audio tricks to dodge copyright detection: use Featured Artist
+maps or hitsounds-only plus an in-app TikTok sound); face cam wanted.
+
+- [x] S1 Layout per aspect ratio: `src/sim/layout.rs` (`Layout::new(w, h)`).
+      16:9 is the classic layout (pixel-identical); 9:16 fits the playfield to
+      the width, map info and score in the top band, hit error / combo /
+      counts / keys below, bands outside the playfield darkened.
+- [ ] S1b Choose the ratio: `--aspect 16:9|9:16` and `[video] aspect`;
+      built-in `tiktok` preset (1080×1920, 60 fps). Update `skill/SKILL.md`.
+- [ ] S2 Tall cards: intro, result screen and the avatar badge redrawn for
+      9:16 in `src/thumbnail/` (today they are 16:9 bitmaps scaled to the
+      height, cropped at the sides).
+- [ ] S3 9:16 polish: faint playfield edge, mods + stars in the top band,
+      title truncated beside the score, `--debug-frame` safe-zone overlay
+      (TikTok covers ~top 7%, bottom ~20%, a right-hand button column).
+- [ ] S4 Face cam: slot in the empty bottom band, `--facecam <video>`
+      overlaid by ffmpeg; sync by cross-correlating the cam audio with the
+      map audio, manual `--facecam-offset <ms>` fallback.
+- [ ] S5 `short` command: `out/shorts/<score_id>/` with the 9:16 video, a
+      tall cover JPG, `caption.txt` (title, diff, mods, acc, pp, hashtags)
+      and `post.json`.
+- [ ] S5b Highlights: `src/sim/highlight.rs` picks the best window from
+      rosu-pp strains, judging (FC finish, pp climb, saves) and key/cursor
+      intensity; used to cut long maps and for a 1 s result hook up front.
+- [ ] S6 TikTok upload: own TikTok developer app, OAuth token via `config/`
+      (secret prompt, never printed), `publish tiktok <folder>` uploads to
+      drafts; a ledger in `cache/` prevents double posts. Unaudited apps can
+      only post privately, so drafts are the default.
+
+**Verify:** a 9:16 render of a test replay where nothing important sits in
+TikTok's covered areas (checked by eye on debug PNGs); 16:9 debug frames are
+pixel-identical before and after; `publish` uploads one draft and refuses a
+second upload of the same score.
+
 ## Performance targets (Apple Silicon)
 - 1080p60, no blur: ≥ 300 FPS render, encode-bound (> 5× realtime).
 - 1080p60, 8× blur: ≥ 60 FPS (≥ 1× realtime).
