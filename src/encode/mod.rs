@@ -240,6 +240,22 @@ pub fn ffmpeg_args(out: &Path, s: &Settings) -> Vec<String> {
     a
 }
 
+/// Write the frame of `video` at `seconds` as a JPEG (covers, previews).
+pub fn frame_at(video: &Path, seconds: f64, out: &Path) -> Result<()> {
+    let status = Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-ss", &format!("{seconds:.3}"), "-i"])
+        .arg(video)
+        .args(["-frames:v", "1", "-q:v", "2"])
+        .arg(out)
+        .stdin(Stdio::null())
+        .status()
+        .context("starting ffmpeg")?;
+    if !status.success() {
+        anyhow::bail!("ffmpeg could not grab a frame from {}", video.display());
+    }
+    Ok(())
+}
+
 impl Encoder {
     pub fn spawn(out: &Path, s: &Settings) -> Result<Self> {
         if let Some(dir) = out.parent() {

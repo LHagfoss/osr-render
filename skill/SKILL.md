@@ -48,6 +48,24 @@ osr-render --json batch ~/Downloads/a.osr ~/Downloads/b.osr       # several, one
 - Long renders: run them in the background and wait for the final JSON line.
   Do not poll with sleep.
 
+## Make a TikTok short
+
+```bash
+osr-render --json short ~/Downloads/<replay>.osr      # tiktok preset, full map
+```
+
+- Writes the folder `out/shorts/<score_id>/` (no online ID: the replay file
+  name): `video.mp4` (1080×1920), `video.json` (sidecar), `cover.jpg` (a
+  frame of the result screen), `caption.txt` and `post.json`
+  (`"status": "ready"`, caption, hashtags, links, duration, a music note).
+  `-o <folder>` sets the folder. Every render flag works (`--preset`,
+  `--skin`, ...); `--around-miss` and `--debug-frame` are refused (exit 1).
+- It never posts anything. Show the user the cover and caption and let them
+  decide. A folder whose `post.json` says `"status": "posted"` is never
+  overwritten (error).
+- Music: say which song it is and that TikTok may mute copyrighted audio;
+  the user decides per map (e.g. `--no-audio` and pick a sound in the app).
+
 ### How the preset is chosen
 
 1. `--preset <name>` if given.

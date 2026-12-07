@@ -7,6 +7,7 @@ mod job;
 mod outputs;
 mod parser;
 mod render;
+mod short;
 mod sim;
 mod skin;
 mod thumbnail;
@@ -44,6 +45,12 @@ enum Cmd {
     Fetch { replay: PathBuf },
     /// Render a replay to video (or one PNG with --debug-frame).
     Render {
+        replay: PathBuf,
+        #[command(flatten)]
+        args: RenderArgs,
+    },
+    /// TikTok-ready folder out/shorts/<score id>/: 9:16 video (tiktok preset), cover.jpg, caption.txt, post.json. -o sets the folder.
+    Short {
         replay: PathBuf,
         #[command(flatten)]
         args: RenderArgs,
@@ -268,6 +275,12 @@ fn run(cli: Cli) -> Result<()> {
                 .and_then(|h| h.as_str())
                 .unwrap_or("")
                 .to_string();
+            emit(cli.json, v, &human);
+            Ok(())
+        }
+        Cmd::Short { replay, args } => {
+            let v = short::short(&replay, &args, cli.json, cli.offline)?;
+            let human = v["human"].as_str().unwrap_or("").to_string();
             emit(cli.json, v, &human);
             Ok(())
         }

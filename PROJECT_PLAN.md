@@ -272,7 +272,7 @@ maps or hitsounds-only plus an in-app TikTok sound); face cam wanted.
 - [ ] S4 Face cam: slot in the empty bottom band, `--facecam <video>`
       overlaid by ffmpeg; sync by cross-correlating the cam audio with the
       map audio, manual `--facecam-offset <ms>` fallback.
-- [ ] S5 `short` command: `out/shorts/<score_id>/` with the 9:16 video, a
+- [x] S5 `short` command: `out/shorts/<score_id>/` with the 9:16 video, a
       tall cover JPG, `caption.txt` (title, diff, mods, acc, pp, hashtags)
       and `post.json`.
 - [ ] S5b Highlights: `src/sim/highlight.rs` picks the best window from
