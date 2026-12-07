@@ -1,27 +1,117 @@
-name: Rust CI
+name: Rust CI and release
 
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: rust-pr-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: rust-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  RUST_VERSION: '1.100.1'
 
 jobs:
   check:
-    name: Rust checks
-    runs-on: macos-15
+    name: Rust checks (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, platform: macos-aarch64 }
+          - { runner: ubuntu-24.04, platform: linux-x86_64 }
+          - { runner: ubuntu-24.04-arm, platform: linux-aarch64 }
+          - { runner: windows-2025, platform: windows-x86_64 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Rust
-        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+        shell: bash
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt --component clippy
       - name: Formatting
-        run: cargo +1.100.1 fmt --all -- --check
-      - name: Type checking
-        run: cargo +1.100.1 check --locked --all-targets
+        shell: bash
+        run: cargo "+$RUST_VERSION" fmt --all -- --check
       - name: Clippy
-        run: cargo +1.100.1 clippy --locked --all-targets -- -D warnings
+        shell: bash
+        run: cargo "+$RUST_VERSION" clippy --locked --all-targets -- -D warnings
+      - name: Tests
+        shell: bash
+        run: cargo "+$RUST_VERSION" test --locked
+      - name: Build release binary
+        env:
+          OSR_RENDER_PACKAGED: "1"
+        if: github.event_name != 'push' || github.ref_type == 'tag'
+        shell: bash
+        run: cargo "+$RUST_VERSION" build --locked --release
+      - name: Verify tag matches Cargo version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          binary=target/release/osr-render
+          if [[ "$RUNNER_OS" == Windows ]]; then binary+=.exe; fi
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$("$binary" --version)" == "osr-render ${GITHUB_REF_NAME#v}" ]]
+      - name: Package and test Unix installer
+        if: runner.os != 'Windows' && (github.event_name != 'push' || github.ref_type == 'tag')
+        shell: bash
+        env:
+          ASSET: osr-render-${{ matrix.platform }}.tar.gz
+        run: |
+          mkdir dist
+          tar -czf "dist/$ASSET" -C target/release osr-render
+          (cd dist && shasum -a 256 "$ASSET" > SHA256SUMS)
+          OSR_RENDER_INSTALL_ARTIFACTS="$PWD/dist" scripts/install.sh --bin-dir "$RUNNER_TEMP/osr-bin"
+          "$RUNNER_TEMP/osr-bin/osr-render" --help
+          rm dist/SHA256SUMS
+      - name: Package and test Windows installer
+        if: runner.os == 'Windows' && (github.event_name != 'push' || github.ref_type == 'tag')
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          $name = 'osr-render-windows-x86_64.zip'
+          $archive = Join-Path dist $name
+          Compress-Archive -Path target/release/osr-render.exe -DestinationPath $archive
+          $hash = (Get-FileHash -LiteralPath $archive).Hash
+          "$hash  $name" | Set-Content -Encoding ascii dist/SHA256SUMS
+          $env:OSR_RENDER_INSTALL_ARTIFACTS = (Resolve-Path dist).Path
+          $bin = Join-Path $env:RUNNER_TEMP osr-bin
+          ./scripts/install.ps1 -BinDir $bin
+          & (Join-Path $bin 'osr-render.exe') --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item dist/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'push' || github.ref_type == 'tag'
+        with:
+          name: osr-render-${{ matrix.platform }}
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: osr-render-*
+          merge-multiple: true
+          path: dist
+      - name: Publish GitHub release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum osr-render-{macos-aarch64,linux-x86_64,linux-aarch64}.tar.gz \
+            osr-render-windows-x86_64.zip > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            SHA256SUMS ./*.tar.gz ./*.zip
