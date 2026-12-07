@@ -1,4 +1,4 @@
-//! Headless wgpu (Metal) renderer.
+//! Headless wgpu renderer.
 //!
 //! Per output frame: for each motion-blur sub-frame, run the draw ops into `target`
 //! (slider bodies go through `layer` first), optionally accumulate into a float
@@ -106,13 +106,19 @@ impl Renderer {
         } = opts;
         let blur_samples = blur_samples.max(1);
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        desc.backends = wgpu::Backends::METAL;
+        desc.backends = if cfg!(target_os = "macos") {
+            wgpu::Backends::METAL
+        } else if cfg!(target_os = "windows") {
+            wgpu::Backends::DX12 | wgpu::Backends::VULKAN
+        } else {
+            wgpu::Backends::VULKAN
+        };
         let instance = wgpu::Instance::new(desc);
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             ..Default::default()
         }))
-        .context("no Metal GPU adapter found")?;
+        .context("no compatible GPU adapter found")?;
         let info = adapter.get_info();
         let adapter_info = format!("{} ({:?})", info.name, info.backend);
         let (device, queue) =

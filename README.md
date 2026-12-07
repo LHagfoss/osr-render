@@ -3,8 +3,8 @@
 Headless osu!standard replay renderer. Give it an `.osr` and it outputs an MP4
 with skin, hitsounds, motion blur, a live HUD and an animated result screen.
 
-Rust + wgpu (Metal) + ffmpeg `h264_videotoolbox`. About 4x realtime at 1080p60
-on Apple Silicon.
+Rust + wgpu + FFmpeg. About 4x realtime at 1080p60 on Apple Silicon
+with VideoToolbox.
 
 <p align="center">
   <img src="docs/gameplay.webp" width="100%" alt="Gameplay">
@@ -24,15 +24,50 @@ on Apple Silicon.
 - Animated result screen with the replay's official numbers
 - Presets per mod (e.g. one skin for nomod, another for DT)
 
-## Requirements
+## Install
 
-- macOS on Apple Silicon (Metal, VideoToolbox)
-- Rust (stable) and `ffmpeg` on `PATH`
+GitHub Releases provide macOS (Apple Silicon), Linux (x86-64 and ARM64), and
+Windows (x86-64) binaries. The installers verify the archive against that
+release's SHA-256 checksums.
+
+**macOS and Linux**
 
 ```bash
-cargo build --release
-./target/release/osr-render doctor
+curl -fsSL https://raw.githubusercontent.com/LHagfoss/osr-render/main/scripts/install.sh -o install.sh
+bash install.sh
 ```
+
+**Windows PowerShell**
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/LHagfoss/osr-render/main/scripts/install.ps1 -OutFile install.ps1
+& ./install.ps1
+```
+
+Add the installer directory (`~/.local/bin` by default) to PATH. Use
+`--version X.Y.Z` or `-Version X.Y.Z` to install a specific release. Set
+`--bin-dir` or `-BinDir` to choose a different destination.
+
+Install FFmpeg on PATH with VideoToolbox or libx264 support. Rendering needs
+a compatible graphics driver for Metal on macOS, Vulkan on Linux, or
+DirectX 12/Vulkan on Windows. On a minimal Linux install, install a system
+font such as `fonts-dejavu-core` on Debian or Ubuntu for offline text rendering.
+Run `osr-render doctor` to check your setup.
+
+Released builds store videos, skins, and caches under the OS's local user-data
+directory in `osr-render`. Run `osr-render doctor` to see the exact paths.
+Set `OSR_RENDER_HOME` to choose a different directory.
+
+For a source build, install Rust and run `cargo build --locked --release`.
+Source builds default to using the checkout for videos, skins, and caches.
+
+## CI and releases
+
+Pull requests and pushes to `main` run formatting checks, Clippy, and tests.
+Pull requests also build packages and smoke-test both installers. Manually run
+**Rust CI and release** to download packages for a branch. To publish, push a `vX.Y.Z` tag
+matching the version in `Cargo.toml`. GitHub publishes the archives and
+`SHA256SUMS` after every platform passes.
 
 ## Usage
 
