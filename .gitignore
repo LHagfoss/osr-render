@@ -1,0 +1,11 @@
+/target
+/out/
+/debug/
+*.mp4
+debug_frame*.png
+assets/test/*
+!assets/test/.gitkeep
+!assets/test/README.md
+/cache/
+/skins/
+.DS_Store
