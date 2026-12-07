@@ -7,6 +7,7 @@
 mod assets;
 mod canvas;
 pub mod card;
+pub mod intro;
 pub mod mods;
 
 use std::path::Path;
@@ -40,7 +41,7 @@ pub struct Info<'a> {
 
 const WHITE: Color = [1.0, 1.0, 1.0, 1.0];
 
-fn dim(a: f32) -> Color {
+pub(super) fn dim(a: f32) -> Color {
     [1.0, 1.0, 1.0, a]
 }
 
@@ -55,11 +56,14 @@ pub fn rect(part: Part) -> [f32; 4] {
         Part::Pp => [820.0, 520.0, 460.0, 126.0],
         Part::Score => [820.0, 646.0, 460.0, 50.0],
         Part::Badge => [6.0, 4.0, 360.0, 44.0],
+        Part::IntroBanner | Part::IntroTitle | Part::IntroStats | Part::IntroMeta => {
+            intro::rect(part)
+        }
     }
 }
 
 /// `text` cut with "..." to fit `max` logical pixels.
-fn fit(face: &Face, text: &str, px: f32, max: f32) -> String {
+pub(super) fn fit(face: &Face, text: &str, px: f32, max: f32) -> String {
     if face.width(text, px) <= max {
         return text.to_string();
     }
@@ -71,7 +75,7 @@ fn fit(face: &Face, text: &str, px: f32, max: f32) -> String {
 }
 
 /// A rounded chip with centred text, `h` tall; returns its width.
-fn chip(
+pub(super) fn chip(
     c: &mut Canvas,
     face: &Face,
     label: &str,
@@ -227,6 +231,7 @@ fn draw_part(c: &mut Canvas, part: Part, sum: &Summary, info: &Info) {
                 c.shadowed(&a.body, &s, [1050.0, 676.0], 30.0, dim(0.75), 0);
             }
         }
+        Part::IntroBanner | Part::IntroTitle | Part::IntroStats | Part::IntroMeta => {}
     }
 }
 

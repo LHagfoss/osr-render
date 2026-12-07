@@ -41,13 +41,22 @@ impl Codec {
     }
 }
 
+pub struct IntroAudio {
+    /// Length of the intro in real video seconds.
+    pub duration_s: f64,
+    /// Position in the audio file (ms) to play muffled during the intro.
+    pub preview_ms: f64,
+}
+
 pub struct Audio {
     pub path: PathBuf,
-    /// Map time (ms) shown in the first video frame; audio time equals map time.
+    /// Map time (ms) where gameplay audio starts (at video t=0, or at t=intro.duration_s).
     pub start_ms: f64,
     /// Clock rate from mods (1.5 for DT).
     pub rate: f64,
     pub volume: f64,
+    /// Optional muffled song-preview snippet played during the intro card.
+    pub intro: Option<IntroAudio>,
 }
 
 pub struct Settings {
@@ -108,30 +117,76 @@ pub fn ffmpeg_args(out: &Path, s: &Settings) -> Vec<String> {
         "-".into(),
     ]);
     let mut inputs = 1;
-    let mut music_label = None;
+    let mut music_chain = None;
     if let Some(au) = &s.audio {
         if au.start_ms > 0.0 {
             a.extend(["-ss".into(), format!("{:.3}", au.start_ms / 1000.0)]);
         }
         a.extend(["-i".into(), au.path.display().to_string()]);
+        let main_idx = inputs;
+        inputs += 1;
+
         let mut filters = atempo_chain(au.rate);
-        if au.start_ms < 0.0 {
-            let d = (-au.start_ms / au.rate).round() as i64;
-            filters.push(format!("adelay={d}:all=1"));
+        let intro_delay_ms = au
+            .intro
+            .as_ref()
+            .filter(|i| i.duration_s > 0.0)
+            .map_or(0.0, |i| i.duration_s * 1000.0);
+        if intro_delay_ms > 0.0 {
+            filters.push("afade=t=in:st=0:d=0.35".to_string());
+        }
+        let neg_delay_ms = if au.start_ms < 0.0 {
+            -au.start_ms / au.rate
+        } else {
+            0.0
+        };
+        let total_delay_ms = (intro_delay_ms + neg_delay_ms).round() as i64;
+        if total_delay_ms > 0 {
+            filters.push(format!("adelay={total_delay_ms}:all=1"));
         }
         if (au.volume - 1.0).abs() > 1e-6 {
             filters.push(format!("volume={:.3}", au.volume));
         }
         // Pad with silence so the video, not the song, decides the length.
         filters.push("apad".to_string());
-        music_label = Some(format!("[{inputs}:a]{}", filters.join(",")));
-        inputs += 1;
+
+        if let Some(intro) = au.intro.as_ref().filter(|i| i.duration_s > 0.0) {
+            if intro.preview_ms > 0.0 {
+                a.extend(["-ss".into(), format!("{:.3}", intro.preview_ms / 1000.0)]);
+            }
+            a.extend(["-i".into(), au.path.display().to_string()]);
+            let intro_idx = inputs;
+            inputs += 1;
+
+            let mut ifilters = atempo_chain(au.rate);
+            let dur = intro.duration_s;
+            let fade_in = (dur * 0.15).min(0.6);
+            let fade_out = (dur * 0.22).min(0.9);
+            let out_st = (dur - fade_out).max(0.0);
+            ifilters.push(format!("atrim=duration={dur:.3}"));
+            ifilters.push("asetpts=PTS-STARTPTS".to_string());
+            ifilters.push("lowpass=f=600,lowpass=f=600".to_string());
+            ifilters.push(format!(
+                "afade=t=in:st=0:d={fade_in:.3},afade=t=out:st={out_st:.3}:d={fade_out:.3}"
+            ));
+            let intro_vol = au.volume * 0.9;
+            if (intro_vol - 1.0).abs() > 1e-6 {
+                ifilters.push(format!("volume={intro_vol:.3}"));
+            }
+            music_chain = Some(format!(
+                "[{main_idx}:a]{}[m_main];[{intro_idx}:a]{}[m_intro];[m_intro][m_main]amix=inputs=2:normalize=0:duration=longest",
+                filters.join(","),
+                ifilters.join(","),
+            ));
+        } else {
+            music_chain = Some(format!("[{main_idx}:a]{}", filters.join(",")));
+        }
     }
     let hits_input = s.hitsounds.as_ref().map(|h| {
         a.extend(["-i".into(), h.display().to_string()]);
         inputs
     });
-    let graph = match (music_label, hits_input) {
+    let graph = match (music_chain, hits_input) {
         (Some(m), Some(h)) => Some(format!(
             "{m}[m];[m][{h}:a]amix=inputs=2:normalize=0:duration=shortest,alimiter=limit=0.98:level=0[a]"
         )),
@@ -283,6 +338,7 @@ mod tests {
                 start_ms: 1500.0,
                 rate: 1.5,
                 volume: 1.0,
+                intro: None,
             }),
             hitsounds: None,
             log_dir: PathBuf::from("debug"),
@@ -306,6 +362,7 @@ mod tests {
                 start_ms: 0.0,
                 rate: 1.0,
                 volume: 0.7,
+                intro: None,
             }),
             hitsounds: Some("h.wav".into()),
             log_dir: PathBuf::from("debug"),
@@ -314,5 +371,41 @@ mod tests {
         assert!(a.contains("-i a.mp3 -i h.wav"), "{a}");
         assert!(a.contains("[1:a]volume=0.700,apad[m];[m][2:a]amix"), "{a}");
         assert!(a.contains("-map [a]"), "{a}");
+    }
+
+    #[test]
+    fn intro_audio_lowpasses_preview_and_delays_main_music() {
+        let s = Settings {
+            width: 1920,
+            height: 1080,
+            fps: 60,
+            codec: Codec::VideoToolbox,
+            bitrate: "20M".into(),
+            audio: Some(Audio {
+                path: "a.mp3".into(),
+                start_ms: 1000.0,
+                rate: 1.5,
+                volume: 0.7,
+                intro: Some(IntroAudio {
+                    duration_s: 5.0,
+                    preview_ms: 45_000.0,
+                }),
+            }),
+            hitsounds: Some("h.wav".into()),
+            log_dir: PathBuf::from("debug"),
+        };
+        let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
+        assert!(
+            a.contains("-ss 1.000 -i a.mp3 -ss 45.000 -i a.mp3 -i h.wav"),
+            "{a}"
+        );
+        assert!(a.contains("adelay=5000:all=1"), "{a}");
+        assert!(a.contains("lowpass=f=600,lowpass=f=600"), "{a}");
+        assert!(
+            a.contains(
+                "[m_intro][m_main]amix=inputs=2:normalize=0:duration=longest[m];[m][3:a]amix"
+            ),
+            "{a}"
+        );
     }
 }

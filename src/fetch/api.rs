@@ -269,6 +269,8 @@ pub struct Online {
     pub beatmapset_id: Option<u64>,
     pub status: Option<String>,
     pub stars: Option<f64>,
+    pub playcount: Option<u64>,
+    pub passcount: Option<u64>,
     pub mapper: Option<String>,
     pub cover_url: Option<String>,
     pub beatmap_url: Option<String>,
@@ -301,6 +303,8 @@ impl Online {
             o.beatmapset_id = b["beatmapset_id"].as_u64();
             o.status = s(&b["status"]);
             o.stars = b["difficulty_rating"].as_f64();
+            o.playcount = b["playcount"].as_u64();
+            o.passcount = b["passcount"].as_u64();
             o.beatmap_url = o
                 .beatmap_id
                 .map(|id| format!("https://osu.ppy.sh/beatmaps/{id}"));
@@ -309,6 +313,7 @@ impl Online {
             o.mapper = s(&st["creator"]);
             o.cover_url = s(&st["covers"]["cover@2x"]).or_else(|| s(&st["covers"]["cover"]));
             o.status = o.status.or_else(|| s(&st["status"]));
+            o.playcount = o.playcount.or_else(|| st["play_count"].as_u64());
         }
         if let Some(sc) = score {
             o.score_id = sc["id"].as_u64();

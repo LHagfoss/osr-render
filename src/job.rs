@@ -54,10 +54,15 @@ fn settings(args: &RenderArgs, mods: &[String]) -> Result<(String, Preset)> {
             &mut h.score,
             &mut h.keys,
             &mut h.hit_error,
+            &mut h.intro_screen,
             &mut h.result_screen,
         ] {
             *f = Some(false);
         }
+    }
+    p.hud.intro_seconds = args.intro_seconds.or(p.hud.intro_seconds);
+    if args.no_intro {
+        p.hud.intro_screen = Some(false);
     }
     if args.no_result {
         p.hud.result_screen = Some(false);
@@ -191,6 +196,24 @@ fn mod_list(acronyms: &str) -> Vec<String> {
         .collect()
 }
 
+/// Pick the song position (ms) for the muffled intro audio: the mapper's
+/// `PreviewTime` when set and not too close to the end, else ~45% into the map.
+fn intro_preview_ms(
+    map: &crate::parser::Beatmap,
+    gameplay_start: f64,
+    duration_s: f64,
+    rate: f64,
+) -> f64 {
+    let map_end = map.objects.iter().map(|o| o.end_t).fold(0.0, f64::max);
+    let need_ms = duration_s * 1000.0 * rate;
+    let max_start = (map_end - need_ms).max(0.0);
+    if map.preview_time > 0 && (map.preview_time as f64) < max_start {
+        map.preview_time as f64
+    } else {
+        (gameplay_start + map.length_ms() * 0.45).clamp(0.0, max_start)
+    }
+}
+
 pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Result<Value> {
     let crate::Loaded {
         map,
@@ -241,6 +264,12 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
     scene.set_pp(pp_timeline);
     let multiplier = crate::sim::score::multiplier(&rep.mods, &rep.timestamp);
     scene.score = crate::sim::score::timeline(&scene.judgements, rep.is_lazer, multiplier);
+    let intro_ms =
+        if p.hud.intro_screen.unwrap() && args.start.is_none() && args.around_miss.is_none() {
+            p.hud.intro_seconds.unwrap().max(0.0) as f64 * 1000.0
+        } else {
+            0.0
+        };
     let result_ms = if p.hud.result_screen.unwrap() {
         p.hud.result_seconds.unwrap().max(0.0) as f64 * 1000.0
     } else {
@@ -273,6 +302,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         score: p.hud.score.unwrap(),
         keys: p.hud.keys.unwrap(),
         hit_error: p.hud.hit_error.unwrap(),
+        intro_ms,
         result_ms,
         cursor_size: p.look.cursor_size.unwrap(),
         beatmap_colors: p.look.beatmap_colors.unwrap(),
@@ -310,9 +340,10 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
     scene.background_dim = p.look.background_dim.unwrap().clamp(0.0, 1.0);
     scene.parallax = p.look.parallax.unwrap().clamp(0.0, 0.2);
 
-    // The play card: the thumbnail, the result screen's layers and the HUD's
-    // player badge.
+    // The play card: the thumbnail, the result screen's layers, the map-stats
+    // intro layers and the HUD's player badge.
     let want_thumb = !args.no_thumbnail && args.debug_frame.is_none();
+    let want_cover = want_thumb || intro_ms > 0.0;
     let assets = Some(thumbnail::Assets::load(
         &thumbnail::mods::split(&final_sum.mods),
         offline,
@@ -324,7 +355,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         artist: &scene.map.artist,
         title: &scene.map.title,
         version: &scene.map.version,
-        background: want_thumb
+        background: want_cover
             .then(|| {
                 set_dir
                     .as_deref()
@@ -338,8 +369,32 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         clock_rate: scene.mods.clock_rate,
         assets: a,
     });
+    let intro_info = (intro_ms > 0.0).then(|| {
+        let a = assets.as_ref().unwrap();
+        let bg = card_info.as_ref().and_then(|i| i.background.as_ref());
+        thumbnail::intro::IntroInfo {
+            artist: &scene.map.artist,
+            title: &scene.map.title,
+            version: &scene.map.version,
+            creator: online.mapper.as_deref().unwrap_or(&scene.map.creator),
+            status: online.status.as_deref(),
+            stars: final_sum.stars.or(online.stars),
+            playcount: online.playcount,
+            cs: scene.map.cs,
+            ar: crate::sim::difficulty::effective_ar(scene.map.ar, rate),
+            od: crate::sim::difficulty::effective_od(scene.map.od, rate),
+            hp: scene.map.hp,
+            bpm: scene.map.bpm * rate,
+            length_ms: scene.map.length_ms() / rate,
+            objects: scene.map.objects.len(),
+            mods: &rep.mods.acronyms,
+            clock_rate: rate,
+            background: bg,
+            assets: a,
+        }
+    });
     let overlay = card_info.as_ref().map(|info| {
-        let (img, parts) = thumbnail::card::build(&shown, info, width, height);
+        let (img, parts) = thumbnail::card::build(&shown, info, intro_info.as_ref(), width, height);
         scene.card = parts;
         img
     });
@@ -448,6 +503,20 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         } else {
             None
         };
+        let audio_intro = (intro_ms > 0.0).then(|| encode::IntroAudio {
+            duration_s: intro_ms / 1000.0,
+            preview_ms: intro_preview_ms(
+                &scene.map,
+                scene.gameplay_start(),
+                intro_ms / 1000.0,
+                rate,
+            ),
+        });
+        let audio_start = if audio_intro.is_some() {
+            scene.gameplay_start() - p.audio.offset_ms.unwrap()
+        } else {
+            range.start - p.audio.offset_ms.unwrap()
+        };
         let settings = encode::Settings {
             width,
             height,
@@ -456,9 +525,10 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
             bitrate: p.video.bitrate.clone().unwrap(),
             audio: music.clone().map(|path| encode::Audio {
                 path,
-                start_ms: range.start - p.audio.offset_ms.unwrap(),
+                start_ms: audio_start,
                 rate,
                 volume: p.audio.music_volume.unwrap() as f64,
+                intro: audio_intro,
             }),
             hitsounds: hitsound_track.as_ref().map(|w| w.0.clone()),
             log_dir: config::debug_dir(),
@@ -589,6 +659,12 @@ fn debug_png(
     let t = if at == "mid" {
         let (a, b) = scene.time_range();
         (a + b) / 2.0
+    } else if let Some(ms) = at.strip_prefix("intro:") {
+        let ms: f64 = ms.parse().context("intro:<ms into the intro screen>")?;
+        scene
+            .intro_start()
+            .context("this render has no intro screen")?
+            + ms * scene.mods.clock_rate
     } else if let Some(ms) = at.strip_prefix("result:") {
         let ms: f64 = ms.parse().context("result:<ms into the result screen>")?;
         scene
@@ -605,7 +681,7 @@ fn debug_png(
             .t
     } else {
         at.parse::<f64>().context(
-            "--debug-frame takes a time in ms, \"mid\", \"obj:<index>\" or \"result:<ms>\"",
+            "--debug-frame takes a time in ms, \"mid\", \"obj:<index>\", \"intro:<ms>\" or \"result:<ms>\"",
         )?
     };
     let mut renderer = render::Renderer::new(render::Options {
