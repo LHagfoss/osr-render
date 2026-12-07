@@ -1,0 +1,368 @@
+//! Render presets: TOML files in `~/.config/osr-render/presets/<name>.toml`, plus the
+//! built-in tiers `preview`, `default` and `final`. A preset may `extends` another;
+//! every field is optional and falls back to the parent, then to the built-in default.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Video {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub fps: Option<u32>,
+    pub blur_samples: Option<u32>,
+    pub bitrate: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct LookCfg {
+    /// Skin name under `skins/`, a path, or "none" for the built-in look.
+    pub skin: Option<String>,
+    pub background: Option<bool>,
+    pub background_dim: Option<f32>,
+    /// Gaussian blur of the background, in px at 1080p (0 = sharp).
+    pub background_blur: Option<f32>,
+    /// Background moves against the cursor by this fraction of the screen (0 = off).
+    pub parallax: Option<f32>,
+    pub cursor_size: Option<f32>,
+    pub beatmap_colors: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct HudCfg {
+    pub combo: Option<bool>,
+    pub accuracy: Option<bool>,
+    pub pp: Option<bool>,
+    pub judgements: Option<bool>,
+    pub show_300: Option<bool>,
+    /// Size of the 300/100/50/miss popups (1 = skin size at osu! scale).
+    pub judgement_size: Option<f32>,
+    /// Lazer total score above the accuracy.
+    pub score: Option<bool>,
+    /// Key overlay: press bars, counts and tapping BPM.
+    pub keys: Option<bool>,
+    /// Hit error bar with unstable rate.
+    pub hit_error: Option<bool>,
+    /// Animated result screen after the replay.
+    pub result_screen: Option<bool>,
+    pub result_seconds: Option<f32>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct AudioCfg {
+    pub music: Option<bool>,
+    pub music_volume: Option<f32>,
+    pub hitsounds: Option<bool>,
+    pub hitsound_volume: Option<f32>,
+    /// Shift the music (ms); positive plays it later relative to the picture.
+    pub offset_ms: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Preset {
+    pub extends: Option<String>,
+    pub description: Option<String>,
+    pub video: Video,
+    pub look: LookCfg,
+    pub hud: HudCfg,
+    pub audio: AudioCfg,
+}
+
+macro_rules! merge_fields {
+    ($child:expr, $parent:expr, $($f:ident),*) => {
+        $( if $child.$f.is_none() { $child.$f = $parent.$f.clone(); } )*
+    };
+}
+
+impl Preset {
+    /// Fill every unset field from `parent`.
+    pub fn inherit(mut self, parent: &Preset) -> Preset {
+        merge_fields!(
+            self.video,
+            parent.video,
+            width,
+            height,
+            fps,
+            blur_samples,
+            bitrate
+        );
+        merge_fields!(
+            self.look,
+            parent.look,
+            skin,
+            background,
+            background_dim,
+            background_blur,
+            parallax,
+            cursor_size,
+            beatmap_colors
+        );
+        merge_fields!(
+            self.hud,
+            parent.hud,
+            combo,
+            accuracy,
+            pp,
+            judgements,
+            show_300,
+            judgement_size,
+            score,
+            keys,
+            hit_error,
+            result_screen,
+            result_seconds
+        );
+        merge_fields!(
+            self.audio,
+            parent.audio,
+            music,
+            music_volume,
+            hitsounds,
+            hitsound_volume,
+            offset_ms
+        );
+        if self.description.is_none() {
+            self.description = parent.description.clone();
+        }
+        self
+    }
+}
+
+/// Every field set: the base all presets inherit from.
+pub fn builtin_default() -> Preset {
+    Preset {
+        extends: None,
+        description: Some("1080p60, 8x motion blur, built-in look".into()),
+        video: Video {
+            width: Some(1920),
+            height: Some(1080),
+            fps: Some(60),
+            blur_samples: Some(8),
+            bitrate: Some("20M".into()),
+        },
+        look: LookCfg {
+            skin: Some("none".into()),
+            background: Some(true),
+            background_dim: Some(0.7),
+            background_blur: Some(15.0),
+            parallax: Some(0.03),
+            cursor_size: Some(1.0),
+            beatmap_colors: Some(false),
+        },
+        hud: HudCfg {
+            combo: Some(true),
+            accuracy: Some(true),
+            pp: Some(true),
+            judgements: Some(true),
+            show_300: Some(true),
+            judgement_size: Some(0.7),
+            score: Some(true),
+            keys: Some(true),
+            hit_error: Some(true),
+            result_screen: Some(true),
+            result_seconds: Some(7.0),
+        },
+        audio: AudioCfg {
+            music: Some(true),
+            music_volume: Some(0.7),
+            hitsounds: Some(true),
+            hitsound_volume: Some(0.3),
+            offset_ms: Some(0.0),
+        },
+    }
+}
+
+fn builtin(name: &str) -> Option<Preset> {
+    match name {
+        "default" => Some(builtin_default()),
+        "preview" => Some(Preset {
+            description: Some("fast check: 720p30, no blur".into()),
+            video: Video {
+                width: Some(1280),
+                height: Some(720),
+                fps: Some(30),
+                blur_samples: Some(1),
+                bitrate: Some("6M".into()),
+            },
+            ..Default::default()
+        }),
+        "final" => Some(Preset {
+            description: Some("upload quality: 1080p60, 16x blur, 40 Mbit/s".into()),
+            video: Video {
+                blur_samples: Some(16),
+                bitrate: Some("40M".into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        }),
+        _ => None,
+    }
+}
+
+pub const BUILTINS: [&str; 3] = ["preview", "default", "final"];
+
+/// `config.toml`: which preset to use when the render command names none.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub default_preset: Option<String>,
+    /// Mod acronym → preset, e.g. `DT = "dt"`. Checked in the order the mods appear.
+    pub mod_presets: BTreeMap<String, String>,
+}
+
+pub fn presets_dir(config_dir: &Path) -> PathBuf {
+    config_dir.join("presets")
+}
+
+pub fn load_config(config_dir: &Path) -> Result<Config> {
+    let path = config_dir.join("config.toml");
+    if !path.exists() {
+        return Ok(Config::default());
+    }
+    let text = std::fs::read_to_string(&path)?;
+    toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+}
+
+/// Load a preset by name with its `extends` chain resolved and all fields filled.
+pub fn resolve(config_dir: &Path, name: &str) -> Result<Preset> {
+    let mut chain = Vec::new();
+    let mut next = Some(name.to_string());
+    while let Some(n) = next {
+        if chain.len() > 16 || chain.iter().any(|(c, _): &(String, Preset)| c == &n) {
+            bail!("preset {name:?}: `extends` loop at {n:?}");
+        }
+        let p = load_one(config_dir, &n)?;
+        next = p
+            .extends
+            .clone()
+            .or_else(|| (n != "default").then(|| "default".into()));
+        chain.push((n, p));
+    }
+    let mut out = builtin_default();
+    for (_, p) in chain.into_iter().rev() {
+        out = p.inherit(&out);
+    }
+    out.extends = None;
+    Ok(out)
+}
+
+fn load_one(config_dir: &Path, name: &str) -> Result<Preset> {
+    let path = presets_dir(config_dir).join(format!("{name}.toml"));
+    if path.exists() {
+        let text = std::fs::read_to_string(&path)?;
+        return toml::from_str(&text).with_context(|| format!("parsing {}", path.display()));
+    }
+    builtin(name).with_context(|| {
+        format!(
+            "no preset {name:?} (looked in {}; built-ins: {})",
+            presets_dir(config_dir).display(),
+            BUILTINS.join(", ")
+        )
+    })
+}
+
+/// Names of user presets plus the built-ins.
+pub fn list(config_dir: &Path) -> Vec<(String, bool)> {
+    let mut v: Vec<(String, bool)> = BUILTINS.iter().map(|b| (b.to_string(), true)).collect();
+    for e in std::fs::read_dir(presets_dir(config_dir))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let p = e.path();
+        if p.extension().is_some_and(|x| x == "toml")
+            && let Some(stem) = p.file_stem()
+        {
+            let n = stem.to_string_lossy().to_string();
+            v.retain(|(b, _)| b != &n);
+            v.push((n, false));
+        }
+    }
+    v.sort();
+    v
+}
+
+/// Pick a preset: explicit name, else the first mod with a mapping, else the default.
+pub fn choose(cfg: &Config, explicit: Option<&str>, mod_acronyms: &[String]) -> String {
+    if let Some(n) = explicit {
+        return n.to_string();
+    }
+    for m in mod_acronyms {
+        if let Some(p) = cfg.mod_presets.get(m) {
+            return p.clone();
+        }
+    }
+    cfg.default_preset
+        .clone()
+        .unwrap_or_else(|| "default".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("osr-render-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(presets_dir(&d)).unwrap();
+        d
+    }
+
+    #[test]
+    fn extends_chain_fills_fields() {
+        let d = tmp("extends");
+        std::fs::write(
+            presets_dir(&d).join("base.toml"),
+            "[look]\nskin = \"aristia\"\n[audio]\nhitsound_volume = 0.3\n",
+        )
+        .unwrap();
+        std::fs::write(
+            presets_dir(&d).join("dt.toml"),
+            "extends = \"base\"\n[look]\nskin = \"rafis\"\n",
+        )
+        .unwrap();
+        let p = resolve(&d, "dt").unwrap();
+        assert_eq!(p.look.skin.as_deref(), Some("rafis"));
+        assert_eq!(p.audio.hitsound_volume, Some(0.3));
+        assert_eq!(p.video.width, Some(1920));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn builtin_tier_overrides_default() {
+        let d = tmp("tier");
+        let p = resolve(&d, "preview").unwrap();
+        assert_eq!((p.video.height, p.video.blur_samples), (Some(720), Some(1)));
+        assert_eq!(p.hud.pp, Some(true));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn mod_mapping() {
+        let mut cfg = Config {
+            default_preset: Some("nomod".into()),
+            ..Default::default()
+        };
+        cfg.mod_presets.insert("DT".into(), "dt".into());
+        let m = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(choose(&cfg, None, &m(&["HD", "DT"])), "dt");
+        assert_eq!(choose(&cfg, None, &m(&["HD"])), "nomod");
+        assert_eq!(choose(&cfg, Some("x"), &m(&["DT"])), "x");
+    }
+
+    #[test]
+    fn unknown_field_is_an_error() {
+        let d = tmp("unknown");
+        std::fs::write(presets_dir(&d).join("bad.toml"), "[video]\nwidht = 5\n").unwrap();
+        assert!(resolve(&d, "bad").is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}
