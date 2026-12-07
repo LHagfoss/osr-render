@@ -34,6 +34,8 @@ pub struct Info<'a> {
     pub avatar: Option<image::DynamicImage>,
     /// Leaderboard position of this score on the map.
     pub map_rank: Option<u64>,
+    /// The player's current global rank, shown under their name in the HUD.
+    pub player_rank: Option<u64>,
     /// Playback speed, for the "1.30x" tab on a custom-speed DT/HT.
     pub clock_rate: f64,
     pub assets: &'a Assets,
@@ -55,7 +57,7 @@ pub fn rect(part: Part) -> [f32; 4] {
         Part::Rank => [820.0, 140.0, 460.0, 360.0],
         Part::Pp => [820.0, 520.0, 460.0, 126.0],
         Part::Score => [820.0, 646.0, 460.0, 50.0],
-        Part::Badge => [6.0, 4.0, 360.0, 44.0],
+        Part::Badge => [6.0, 4.0, 420.0, 64.0],
         Part::IntroBanner | Part::IntroTitle | Part::IntroStats | Part::IntroMeta => {
             intro::rect(part)
         }
@@ -207,23 +209,32 @@ fn draw_part(c: &mut Canvas, part: Part, sum: &Summary, info: &Info) {
             }
         }
         Part::Badge => {
-            let (x, y, size) = (12.0, 9.0, 28.0);
+            let (x, y, size) = (12.0, 9.0, 44.0);
             let name_x = match &info.avatar {
                 Some(av) => {
                     c.avatar(av, [x, y], size);
-                    x + size + 9.0
+                    x + size + 12.0
                 }
                 None => x,
             };
-            let name = fit(&a.body, &sum.player, 17.0, 280.0);
-            c.shadowed(
-                &a.body,
-                &name,
-                [name_x, y + size / 2.0 + 6.0],
-                17.0,
-                dim(0.9),
-                -1,
-            );
+            let name = fit(&a.body, &sum.player, 24.0, 340.0);
+            match info.player_rank {
+                Some(r) => {
+                    c.shadowed(&a.body, &name, [name_x, y + 21.0], 24.0, dim(0.95), -1);
+                    let rank = format!("#{}", grouped(r));
+                    c.shadowed(&a.body, &rank, [name_x, y + 43.0], 17.0, dim(0.7), -1);
+                }
+                None => {
+                    c.shadowed(
+                        &a.body,
+                        &name,
+                        [name_x, y + size / 2.0 + 8.0],
+                        24.0,
+                        dim(0.95),
+                        -1,
+                    );
+                }
+            }
         }
         Part::Score => {
             if sum.score > 0 {
@@ -311,6 +322,7 @@ mod tests {
             background: None,
             avatar: None,
             map_rank: Some(1),
+            player_rank: Some(12_345),
             clock_rate: 1.3,
             assets: &assets,
         };
@@ -342,6 +354,7 @@ mod tests {
             background: None,
             avatar: None,
             map_rank: None,
+            player_rank: None,
             clock_rate: 1.3,
             assets: &assets,
         };

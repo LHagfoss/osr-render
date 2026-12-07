@@ -398,6 +398,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
             .flatten(),
         avatar: outputs::online_image(online.avatar_url.as_deref(), offline),
         map_rank: online.global_rank,
+        player_rank: online.player_rank,
         clock_rate: scene.mods.clock_rate,
         assets: a,
     });

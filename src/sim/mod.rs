@@ -484,7 +484,7 @@ impl Scene {
     /// with a soft edge one circle radius past the playfield so objects on the
     /// border stay bright.
     fn draw_outside_dim(&self, out: &mut Vec<Sprite>, t: f64) {
-        const DIM: f32 = 0.6;
+        const DIM: f32 = 0.3;
         const STEPS: usize = 12;
         let Some([top, bottom]) = self.layout.dim_outside else {
             return;

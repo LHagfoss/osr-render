@@ -393,7 +393,12 @@ pub fn load(replay_path: &Path, beatmap: Option<&Path>, offline: bool) -> Result
                 .as_str()
                 .is_none_or(|c| c == replay.beatmap_md5)
         });
-    let online = fetch::api::Online::from_values(found.as_ref().map(|f| &f.0), score.as_ref());
+    let mut online = fetch::api::Online::from_values(found.as_ref().map(|f| &f.0), score.as_ref());
+    online.player_rank = fetch::api::player_rank(online.user_id, &replay.player, offline)
+        .unwrap_or_else(|e| {
+            warn("player lookup", e);
+            None
+        });
 
     let (map_path, map_source) = match beatmap {
         Some(p) => (p.to_path_buf(), "flag"),

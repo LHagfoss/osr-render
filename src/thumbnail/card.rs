@@ -133,6 +133,7 @@ mod tests {
             background: None,
             avatar: None,
             map_rank: None,
+            player_rank: None,
             clock_rate: 1.5,
             assets: &assets,
         };
