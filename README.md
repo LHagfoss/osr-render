@@ -61,7 +61,7 @@ osr-render render replay.osr --debug-frame mid
 ```
 
 Videos go to `out/<player> - <artist> - <title> [<diff>] +<mods>.mp4`, with a
-`.json` (play details, miss times, links) and a `.jpg` thumbnail next to them.
+`.json` (play details, miss times, links) and a `.jpg` thumbnail with lazer's mod icons and the 300/100/50/miss counts next to them.
 
 ![Thumbnail](docs/thumbnail.jpg)
 
@@ -138,3 +138,10 @@ cargo test
 
 Agents working in this repo: read `AGENTS.md`, `PROGRESS.md` and
 `skill/SKILL.md`.
+
+## Credits
+
+Mod icons are from [ppy/osu-resources](https://github.com/ppy/osu-resources)
+(CC-BY-NC 4.0), downloaded on first use and not included here. Thumbnail
+font: [Inter](https://rsms.me/inter/) (OFL). osu! is a trademark of ppy Pty Ltd;
+this project is not affiliated with it.

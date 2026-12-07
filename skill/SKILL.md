@@ -37,8 +37,8 @@ osr-render --json batch ~/Downloads/a.osr ~/Downloads/b.osr       # several, one
   `realtime`.
 - Next to each video: `<name>.json` (sidecar: map, player, play with official
   and computed pp, miss times in `video_s`, links, render stats) and
-  `<name>.jpg` (1280×720 thumbnail: background, avatar, title, mods, acc,
-  misses, rank, pp). The result has `sidecar` and `thumbnail` paths.
+  `<name>.jpg` (1280×720 thumbnail: background, avatar, title, lazer mod
+  icons, acc, combo, 300/100/50/miss counts, rank, pp). The result has `sidecar` and `thumbnail` paths.
   `--no-sidecar` / `--no-thumbnail` turn them off.
 - `--around-miss [SECONDS]` (default 3): instead of the whole replay, one clip
   per miss or combo break, SECONDS before and after, nearby ones merged:

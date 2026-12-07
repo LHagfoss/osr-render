@@ -81,8 +81,9 @@ all clean.
 All milestone features are in. Open polish, pick with the user:
 1. Slider-tail judging is more lenient than lazer (live score up to +1.7%):
    `src/sim/judge.rs` › `judge`, tail check.
-2. Thumbnails can't draw CJK titles (Arial has no CJK glyphs): add a fallback
-   font in `src/font.rs` (e.g. Hiragino) used by `src/thumbnail.rs` › `text`.
+2. The in-video HUD and result screen still use Arial Rounded and drawn mod
+   text: switch them to Inter and the lazer mod icons like the thumbnail
+   (`src/font.rs` candidates; result screen mods in `src/sim/result.rs`).
 Check a render: `osr-render render <osr>` writes `.mp4`, `.json`, `.jpg` in
 `out/`; `--around-miss 2 -o debug/x.mp4` writes clips to `debug/`.
 
@@ -160,6 +161,8 @@ Check a render: `osr-render render <osr>` writes `.mp4`, `.json`, `.jpg` in
   were as loud as the music (−15 vs −14 dB mean).
 - 2026-12-07: hitsound track is a temp f32 WAV in `cache/tmp/`, deleted after
   the encode (audio, not frames; ~35 MB per 100 s).
+- 2026-12-07: Thumbnail uses osu!lazer assets where the licence allows: mod icons (`mod-icon.png` hexagon tinted by `OsuColour.ForModType`, glyph at lerp(black, colour, 0.1), `mod-icon-extender` tab with the speed for a non-default DT/HT rate, sizes from lazer's 80-unit `ModIcon`) from ppy/osu-resources (CC-BY-NC 4.0, downloaded into `cache/`, never committed). Font is Inter (OFL, pinned fontsource 5.2.5) because Torus needs a commercial licence; CJK falls back to Hiragino Sans W6. Judgement colours from `OsuColour.ForHitResult`.
+
 
 ## Render speed log
 
