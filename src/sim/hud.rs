@@ -2,7 +2,6 @@
 //! rank, pp, the player badge and the running 300/100/50/miss) and the cursor.
 
 use super::judge::{EventKind, Hit};
-use super::keys::shape;
 use super::result::{Part, rank_display};
 use super::text::{self, Style};
 use super::{Scene, Sprite, cursor, kind, push_text, score};
@@ -164,7 +163,6 @@ impl Scene {
             let acc = format!("{shown:.2}%");
             let cy = y + h * ui / 2.0;
             self.hud_text(out, &acc, [right, cy], h, 1, alpha);
-            // The rank the play would get right now, as a small pill.
             let silver = self.mods.hidden || self.mods.flashlight;
             let rank = score::rank(cur.accuracy(self.lazer), cur.misses, silver);
             let rank = if n == 0 {
@@ -172,24 +170,33 @@ impl Scene {
             } else {
                 rank
             };
-            let (letter, [r, g, b]) = rank_display(rank);
-            let lh = h * ui * 0.62;
-            let ph = h * ui * 0.95;
-            let pw = font::get().width(letter, lh) + ph * 0.75;
-            let px = right - font::get().width(&acc, h * ui) - 8.0 * ui - pw / 2.0;
-            out.push(shape(
-                [px, cy],
-                [pw / 2.0, ph / 2.0],
-                ph * 0.32,
-                0.0,
-                [r, g, b, 0.95 * alpha],
-            ));
-            text::push(
-                out,
-                letter,
-                [px, cy],
-                Style::new(lh, [0.06, 0.07, 0.1, alpha], 0),
-            );
+            let edge = right - font::get().width(&acc, h * ui) - 8.0 * ui;
+            let icon = tex::RANK_NAMES
+                .iter()
+                .position(|&name| name == rank)
+                .and_then(|index| {
+                    let slot = tex::RANKS + index;
+                    let [w, h] = self.region(slot)?.size;
+                    let scale = ui * (32.0 / w).min(20.0 / h);
+                    self.tex(
+                        slot,
+                        [edge - w * scale / 2.0, cy],
+                        scale,
+                        [1.0, 1.0, 1.0, alpha],
+                        0.0,
+                    )
+                });
+            if let Some(icon) = icon {
+                out.push(icon);
+            } else {
+                let (letter, [r, g, b]) = rank_display(rank);
+                text::push(
+                    out,
+                    letter,
+                    [edge, cy],
+                    Style::new(17.0 * ui, [r, g, b, alpha], 1),
+                );
+            }
             y += h * ui + 4.0 * ui;
         }
         if self.look.pp && !self.pp.is_empty() {

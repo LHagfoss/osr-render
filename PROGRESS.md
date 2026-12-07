@@ -44,7 +44,7 @@ spinner-circle/approachcircle), skin.ini colours (combo, SliderBorder,
 SliderTrackOverride), lazer-style translucent slider body gradient. Hit
 circles burst on the real hit time, fade on miss. HUD (Arial Rounded Bold,
 numbers roll like an odometer): combo bottom-left; lazer score, accuracy, pp
-top-right; key overlay right (rounded key lines, presses that stretch while held, counts); avatar + name top-left; live rank pill by the accuracy; 300/100/50/miss row bottom-right; hit error bar
+top-right; key overlay right (rounded key lines, presses that stretch while held, counts); avatar + name top-left; live skin rank icon by the accuracy; 300/100/50/miss row bottom-right; hit error bar
 with UR bottom-centre; 7 s animated result screen with official header
 numbers (`--debug-frame result:2500` to check it). Background blurred (CPU,
 once) with cursor parallax. Playfield border removed.
@@ -56,6 +56,8 @@ combobreak at ≥20 combo) and `amix` + `alimiter` in ffmpeg.
 
 Checks: `cargo test` (41 tests), clippy `-D warnings`, `cargo fmt --check`
 all clean.
+
+Live rank icon verified with `cargo run --release -- render assets/test/solo-replay-osu_2327792_4190625453.osr --preset default --skin aristia --debug-frame 30000 --output debug/live-rank-icon.png`. Inspected the S icon beside 98.56% accuracy. Formatting and Clippy pass, with 54 tests passed and one ignored.
 
 ## What is broken / unknown
 
@@ -88,6 +90,8 @@ Check a render: `osr-render render <osr>` writes `.mp4`, `.json`, `.jpg` in
 `out/`; `--around-miss 2 -o debug/x.mp4` writes clips to `debug/`.
 
 ## Decisions log
+
+- Live HUD grades use the skin’s `ranking-*-small` textures to preserve the artwork and silver variants. Missing textures fall back to a colored grade letter.
 
 - 2026-12-07: PRs targeting main run formatting, type checking and Clippy on
   macOS in `.github/workflows/rust.yml`. Run tests and release renders locally
