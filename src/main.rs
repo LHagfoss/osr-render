@@ -4,10 +4,12 @@ mod encode;
 mod fetch;
 mod font;
 mod job;
+mod outputs;
 mod parser;
 mod render;
 mod sim;
 mod skin;
+mod thumbnail;
 mod video;
 
 use std::path::{Path, PathBuf};
@@ -62,8 +64,19 @@ enum Cmd {
         #[command(subcommand)]
         cmd: SkinCmd,
     },
-    /// Check ffmpeg, the encoder, the GPU and directories.
+    /// osu! API credentials (OSU_CLIENT_ID / OSU_CLIENT_SECRET in credentials.env).
+    Auth {
+        #[command(subcommand)]
+        cmd: AuthCmd,
+    },
+    /// Check ffmpeg, the encoder, the GPU, API credentials and directories.
     Doctor,
+}
+
+#[derive(Subcommand)]
+enum AuthCmd {
+    /// Whether credentials are set and osu! accepts them (never prints them).
+    Status,
 }
 
 #[derive(Subcommand)]
@@ -161,6 +174,16 @@ pub struct RenderArgs {
     /// Hide combo, accuracy, pp and judgements.
     #[arg(long)]
     pub no_hud: bool,
+    /// Instead of the whole replay, one short clip per miss or combo break:
+    /// SECONDS (default 3) before and after it, nearby misses merged.
+    #[arg(long, value_name = "SECONDS", num_args = 0..=1, default_missing_value = "3")]
+    pub around_miss: Option<f64>,
+    /// Do not write <video>.json with the play's details next to the video.
+    #[arg(long)]
+    pub no_sidecar: bool,
+    /// Do not write a <video>.jpg thumbnail next to the video.
+    #[arg(long)]
+    pub no_thumbnail: bool,
     /// Video bitrate for the hardware encoder.
     #[arg(long)]
     pub bitrate: Option<String>,
@@ -215,11 +238,14 @@ fn run(cli: Cli) -> Result<()> {
     match cli.cmd {
         Cmd::Inspect { replay } => inspect(&replay, cli.json, cli.offline),
         Cmd::Fetch { replay } => {
-            let (map, _) = load(&replay, None, cli.offline)?;
+            let l = load(&replay, None, cli.offline)?;
             emit(
                 cli.json,
-                json!({ "ok": true, "beatmap_id": map.beatmap_id, "title": map.title }),
-                &format!("cached beatmap {} ({})", map.beatmap_id, map.title),
+                json!({ "ok": true, "beatmap_id": l.map.beatmap_id, "title": l.map.title, "found_by": l.map_source, "online": l.online }),
+                &format!(
+                    "cached beatmap {} ({}, found by {})",
+                    l.map.beatmap_id, l.map.title, l.map_source
+                ),
             );
             Ok(())
         }
@@ -236,6 +262,9 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Batch { replays, args } => job::batch(&replays, &args, cli.json, cli.offline),
         Cmd::Preset { cmd } => preset_cmd(cmd, cli.json),
         Cmd::Skin { cmd } => skin_cmd(cmd, cli.json),
+        Cmd::Auth {
+            cmd: AuthCmd::Status,
+        } => auth_status(cli.json, cli.offline),
         Cmd::Doctor => doctor(cli.json),
     }
 }
@@ -272,12 +301,19 @@ pub fn emit(json: bool, value: serde_json::Value, human: &str) {
     }
 }
 
-/// Load a replay and its beatmap (given, cached, or fetched by the ID in the filename).
-pub fn load(
-    replay_path: &Path,
-    beatmap: Option<&Path>,
-    offline: bool,
-) -> Result<(Beatmap, Replay)> {
+/// A replay, its beatmap and whatever the osu! API (or a mirror) knows about both.
+pub struct Loaded {
+    pub map: Beatmap,
+    pub replay: Replay,
+    pub online: fetch::api::Online,
+    /// How the beatmap was found: "flag", "cache", "api", "mirror", "score" or "filename".
+    pub map_source: &'static str,
+}
+
+/// Load a replay and its beatmap: `--beatmap`, else looked up by the replay's
+/// beatmap hash (cache → osu! API → mirrors), else the score's beatmap, else the
+/// ID in a lazer filename. Lookup failures are warnings, not errors.
+pub fn load(replay_path: &Path, beatmap: Option<&Path>, offline: bool) -> Result<Loaded> {
     if !replay_path.exists() {
         return Err(anyhow::anyhow!(
             "replay not found: {}",
@@ -286,13 +322,55 @@ pub fn load(
         .map_err(coded(2));
     }
     let replay = Replay::load(replay_path).map_err(coded(2))?;
-    let map_path = match beatmap {
-        Some(p) => p.to_path_buf(),
+    let warn = |what: &str, e: anyhow::Error| eprintln!("warning: {what}: {e:#}");
+
+    let found = if beatmap.is_some() {
+        None
+    } else {
+        fetch::api::beatmap_by_checksum(&replay.beatmap_md5, offline).unwrap_or_else(|e| {
+            warn("beatmap lookup", e);
+            None
+        })
+    };
+    let score_id = replay
+        .online_id
+        .or_else(|| fetch::score_id_from_filename(replay_path));
+    let score = score_id
+        .and_then(|id| {
+            fetch::api::score(id, offline).unwrap_or_else(|e| {
+                warn("score lookup", e);
+                None
+            })
+        })
+        // A score for another version of the map is not this play.
+        .filter(|s| {
+            s["beatmap"]["checksum"]
+                .as_str()
+                .is_none_or(|c| c == replay.beatmap_md5)
+        });
+    let online = fetch::api::Online::from_values(found.as_ref().map(|f| &f.0), score.as_ref());
+
+    let (map_path, map_source) = match beatmap {
+        Some(p) => (p.to_path_buf(), "flag"),
         None => {
-            let id = fetch::beatmap_id_from_filename(replay_path)
-                .context("no beatmap ID in the replay filename; pass --beatmap (API lookup by hash lands in M4)")
+            let (id, source) = match (
+                &found,
+                score.as_ref().and_then(|s| s["beatmap_id"].as_u64()),
+            ) {
+                (Some((v, src)), _) => (v["id"].as_u64(), src.as_str()),
+                (None, Some(id)) => (Some(id), "score"),
+                (None, None) => (
+                    fetch::beatmap_id_from_filename(replay_path).map(u64::from),
+                    "filename",
+                ),
+            };
+            let id = id
+                .and_then(|id| u32::try_from(id).ok())
+                .context(
+                    "could not identify the beatmap (no API or mirror match for its hash, no ID in the filename); pass --beatmap <file.osu>",
+                )
                 .map_err(coded(2))?;
-            fetch::osu_file(id, offline).map_err(coded(3))?
+            (fetch::osu_file(id, offline).map_err(coded(3))?, source)
         }
     };
     let mut map = Beatmap::load(&map_path).map_err(coded(2))?;
@@ -303,11 +381,21 @@ pub fn load(
         );
     }
     map.apply_mods(&replay.mods);
-    Ok((map, replay))
+    Ok(Loaded {
+        map,
+        replay,
+        online,
+        map_source,
+    })
 }
 
 fn inspect(path: &Path, json: bool, offline: bool) -> Result<()> {
-    let (map, r) = load(path, None, offline)?;
+    let Loaded {
+        map,
+        replay: r,
+        online,
+        map_source,
+    } = load(path, None, offline)?;
     let (circles, sliders, spinners) = map.counts();
     let len_s = map.length_ms() / r.mods.clock_rate / 1000.0;
     let sync = cursor_sync(&map, &r);
@@ -331,7 +419,9 @@ fn inspect(path: &Path, json: bool, offline: bool) -> Result<()> {
         "frames": r.frames.len(),
         "cursor_sync_radii": (sync * 100.0).round() / 100.0,
         "simulated": sim,
+        "online": online,
         "map": {
+            "found_by": map_source,
             "beatmap_id": map.beatmap_id,
             "beatmapset_id": map.beatmap_set_id,
             "artist": map.artist,
@@ -444,7 +534,51 @@ fn cursor_sync(map: &Beatmap, r: &Replay) -> f64 {
     d[d.len() / 2] as f64
 }
 
+/// `(set, valid)`: credentials found, and osu! accepted them (`None` = not checked).
+fn api_auth(offline: bool) -> (bool, Option<Result<(), String>>) {
+    let set = config::credentials().is_some();
+    if !set || offline {
+        return (set, None);
+    }
+    let check = fetch::api::check_auth()
+        .map(|_| ())
+        .map_err(|e| format!("{e:#}"));
+    (set, Some(check))
+}
+
+fn auth_status(json: bool, offline: bool) -> Result<()> {
+    let (set, check) = api_auth(offline);
+    let files = config::credential_files();
+    let valid = check.as_ref().map(|c| c.is_ok());
+    let value = json!({
+        "ok": set && valid != Some(false),
+        "credentials_set": set,
+        "valid": valid,
+        "error": check.and_then(|c| c.err()),
+        "files": files,
+        "env": ["OSU_CLIENT_ID", "OSU_CLIENT_SECRET"],
+    });
+    let human = match (set, valid) {
+        (false, _) => format!(
+            "no osu! API credentials: set OSU_CLIENT_ID and OSU_CLIENT_SECRET in {} (or {})",
+            files[0].display(),
+            files[1].display()
+        ),
+        (true, None) => "credentials set (not checked: --offline)".into(),
+        (true, Some(true)) => "osu! API: ok".into(),
+        (true, Some(false)) => format!("osu! API: rejected ({})", value["error"]),
+    };
+    emit(json, value, &human);
+    Ok(())
+}
+
 fn doctor(json: bool) -> Result<()> {
+    let (api_set, api_check) = api_auth(false);
+    let api = match &api_check {
+        None => "no credentials (maps found by mirror hash lookup or filename)".to_string(),
+        Some(Ok(())) => "ok".into(),
+        Some(Err(e)) => format!("rejected: {e}"),
+    };
     let ffmpeg = std::process::Command::new("ffmpeg")
         .args(["-hide_banner", "-encoders"])
         .output();
@@ -468,6 +602,7 @@ fn doctor(json: bool) -> Result<()> {
         "ffmpeg": ffmpeg_ok,
         "h264_videotoolbox": vt,
         "gpu": gpu.as_ref().map_err(|e| e.to_string()),
+        "osu_api": { "credentials_set": api_set, "valid": api_check.as_ref().map(|c| c.is_ok()) },
         "home": config::home(),
         "out_dir": config::out_dir(),
         "debug_dir": config::debug_dir(),
@@ -476,7 +611,7 @@ fn doctor(json: bool) -> Result<()> {
         "cache_dir": config::cache_dir(),
     });
     let human = format!(
-        "ffmpeg: {}\nh264_videotoolbox: {}\nGPU: {}\nhome: {}",
+        "ffmpeg: {}\nh264_videotoolbox: {}\nGPU: {}\nosu! API: {api}\nhome: {}",
         if ffmpeg_ok { "ok" } else { "MISSING" },
         if vt {
             "ok"

@@ -87,14 +87,14 @@ pub struct Counts {
     pub slider_end_hits: Option<u32>,
 }
 
-/// `(pp, map max combo)` for a finished play.
+/// `(pp, map max combo, star rating with mods)` for a finished play.
 pub fn final_pp(
     osu_file: &Path,
     legacy_mods: u32,
     clock_rate: f64,
     lazer: bool,
     c: &Counts,
-) -> Result<(f64, u32)> {
+) -> Result<(f64, u32, f64)> {
     let map = Beatmap::from_path(osu_file)
         .with_context(|| format!("reading {} for pp", osu_file.display()))?;
     let mut p = rosu_pp::Performance::new(&map)
@@ -113,5 +113,5 @@ pub fn final_pp(
         p = p.slider_end_hits(n);
     }
     let attrs = p.calculate();
-    Ok((attrs.pp(), attrs.max_combo()))
+    Ok((attrs.pp(), attrs.max_combo(), attrs.stars()))
 }

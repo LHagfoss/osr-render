@@ -21,6 +21,8 @@ pub struct Summary {
     pub max_combo: u32,
     pub map_max_combo: Option<u32>,
     pub pp: Option<f64>,
+    /// Star rating with the play's mods.
+    pub stars: Option<f64>,
     /// 300, 100, 50, miss.
     pub counts: [u32; 4],
     /// Lazer rank: X, XH, S, SH, A, B, C, D.

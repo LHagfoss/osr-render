@@ -8,7 +8,10 @@ use serde_json::{Value, json};
 
 use crate::config::preset::{self, Preset};
 use crate::sim::{Look, Scene, SkinView};
-use crate::{RenderArgs, audio, coded, config, default_name, encode, fetch, render, skin, video};
+use crate::{
+    RenderArgs, audio, coded, config, default_name, encode, fetch, outputs, render, skin,
+    thumbnail, video,
+};
 
 /// The preset with this run's flags applied on top.
 fn settings(args: &RenderArgs, mods: &[String]) -> Result<(String, Preset)> {
@@ -114,15 +117,15 @@ fn summary(scene: &Scene, rep: &crate::parser::Replay) -> crate::sim::result::Su
         large_tick_hits: stat("statistics", "large_tick_hit"),
         slider_end_hits: stat("statistics", "slider_tail_hit"),
     };
-    let (pp, map_max) = match pp::final_pp(
+    let (pp, map_max, stars) = match pp::final_pp(
         &scene.map.source,
         rep.mods.bits,
         rep.mods.clock_rate,
         rep.is_lazer,
         &c,
     ) {
-        Ok((pp, m)) => (Some(pp), Some(m)),
-        Err(_) => (None, None),
+        Ok((pp, m, st)) => (Some(pp), Some(m), Some(st)),
+        Err(_) => (None, None, None),
     };
     let silver = rep.mods.hidden || rep.mods.flashlight;
     let rank = rep
@@ -144,6 +147,7 @@ fn summary(scene: &Scene, rep: &crate::parser::Replay) -> crate::sim::result::Su
         max_combo,
         map_max_combo: map_max,
         pp,
+        stars,
         counts,
         rank,
     }
@@ -190,7 +194,12 @@ fn mod_list(acronyms: &str) -> Vec<String> {
 }
 
 pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Result<Value> {
-    let (map, mut rep) = crate::load(replay, args.beatmap.as_deref(), offline)?;
+    let crate::Loaded {
+        map,
+        replay: mut rep,
+        online,
+        ..
+    } = crate::load(replay, args.beatmap.as_deref(), offline)?;
     let (preset_name, p) = settings(args, &mod_list(&rep.mods.acronyms))?;
     let (width, height) = (p.video.width.unwrap(), p.video.height.unwrap());
     let fps = p.video.fps.unwrap();
@@ -235,8 +244,9 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
     } else {
         0.0
     };
+    let final_sum = summary(&scene, &rep);
     if result_ms > 0.0 {
-        scene.result = Some(summary(&scene, &rep));
+        scene.result = Some(final_sum.clone());
     }
     let look = Look {
         combo: p.hud.combo.unwrap(),
@@ -323,53 +333,28 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         }),
     };
     let (auto_start, auto_end) = scene.time_range();
-    let range = video::Range {
+    let full = video::Range {
         start: args.start.unwrap_or(auto_start),
         end: args.end.unwrap_or(auto_end),
     };
-    let frames = video::frame_count(&range, fps, rate);
-    let mut hitsound_info = Value::Null;
-    let hitsound_track = if p.audio.hitsounds.unwrap() {
-        let tmp = config::cache_dir()
-            .join("tmp")
-            .join(format!("hitsounds-{}.wav", std::process::id()));
-        let (wav, placed, missing) = audio::render_track(
-            &scene.map,
-            &scene.judgements,
-            &audio::Sources {
-                skin: skin.as_ref(),
-                set_dir: set_dir.as_deref(),
-            },
-            &audio::MixParams {
-                start_ms: range.start,
-                clock_rate: rate,
-                duration_s: frames as f64 / fps as f64,
-                volume: p.audio.hitsound_volume.unwrap(),
-            },
-            &tmp,
-        )
-        .context("mixing hitsounds")?;
-        hitsound_info = json!({ "placed": placed, "missing_samples": missing });
-        Some(wav)
-    } else {
-        None
+    let misses = scene.judgements.miss_times();
+    // (output, range) per video: the whole replay, or one clip per miss.
+    let jobs: Vec<(PathBuf, video::Range)> = match args.around_miss {
+        Some(secs) => {
+            let hi = scene.result_start().unwrap_or(full.end).min(full.end);
+            outputs::miss_ranges(&misses, secs.max(0.5) * 1000.0 * rate, full.start, hi)
+                .into_iter()
+                .enumerate()
+                .map(|(i, r)| (outputs::clip_path(&out, i + 1), r))
+                .collect()
+        }
+        None => vec![(out.clone(), full)],
     };
+    if jobs.is_empty() {
+        let human = "no misses or combo breaks in this replay; nothing to clip".to_string();
+        return Ok(json!({ "ok": true, "clips": [], "online": online, "human": human }));
+    }
 
-    let settings = encode::Settings {
-        width,
-        height,
-        fps,
-        codec,
-        bitrate: p.video.bitrate.clone().unwrap(),
-        audio: music.clone().map(|path| encode::Audio {
-            path,
-            start_ms: range.start - p.audio.offset_ms.unwrap(),
-            rate,
-            volume: p.audio.music_volume.unwrap() as f64,
-        }),
-        hitsounds: hitsound_track.as_ref().map(|w| w.0.clone()),
-        log_dir: config::debug_dir(),
-    };
     let mut renderer = render::Renderer::new(render::Options {
         width,
         height,
@@ -378,27 +363,144 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         skin_atlas: atlas,
     })
     .map_err(coded(4))?;
-    let sum =
-        video::render(&scene, &mut renderer, &out, &settings, &range, json).map_err(coded(4))?;
-    drop(hitsound_track);
+    let mut videos = Vec::new();
+    let mut total = video::Summary {
+        frames: 0,
+        video_seconds: 0.0,
+        wall_seconds: 0.0,
+    };
+    let mut hitsound_info = Value::Null;
+    for (path, range) in &jobs {
+        let frames = video::frame_count(range, fps, rate);
+        let hitsound_track = if p.audio.hitsounds.unwrap() {
+            let tmp = config::cache_dir()
+                .join("tmp")
+                .join(format!("hitsounds-{}.wav", std::process::id()));
+            let (wav, placed, missing) = audio::render_track(
+                &scene.map,
+                &scene.judgements,
+                &audio::Sources {
+                    skin: skin.as_ref(),
+                    set_dir: set_dir.as_deref(),
+                },
+                &audio::MixParams {
+                    start_ms: range.start,
+                    clock_rate: rate,
+                    duration_s: frames as f64 / fps as f64,
+                    volume: p.audio.hitsound_volume.unwrap(),
+                },
+                &tmp,
+            )
+            .context("mixing hitsounds")?;
+            hitsound_info = json!({ "placed": placed, "missing_samples": missing });
+            Some(wav)
+        } else {
+            None
+        };
+        let settings = encode::Settings {
+            width,
+            height,
+            fps,
+            codec,
+            bitrate: p.video.bitrate.clone().unwrap(),
+            audio: music.clone().map(|path| encode::Audio {
+                path,
+                start_ms: range.start - p.audio.offset_ms.unwrap(),
+                rate,
+                volume: p.audio.music_volume.unwrap() as f64,
+            }),
+            hitsounds: hitsound_track.as_ref().map(|w| w.0.clone()),
+            log_dir: config::debug_dir(),
+        };
+        let sum =
+            video::render(&scene, &mut renderer, path, &settings, range, json).map_err(coded(4))?;
+        drop(hitsound_track);
+        total.frames += sum.frames;
+        total.video_seconds += sum.video_seconds;
+        total.wall_seconds += sum.wall_seconds;
+        videos.push(json!({
+            "output": path,
+            "start_ms": range.start.round(),
+            "end_ms": range.end.round(),
+            "seconds": (sum.video_seconds * 10.0).round() / 10.0,
+        }));
+    }
+
+    // Thumbnail and sidecar next to the (first) video.
+    let clips = args.around_miss.is_some();
+    let thumb = (!args.no_thumbnail).then(|| outputs::side_file(&out, clips, ".jpg"));
+    if let Some(path) = &thumb {
+        let bg = set_dir
+            .as_deref()
+            .and_then(|d| fetch::find_in_set(d, &scene.map.background_file))
+            .and_then(|p| image::open(p).ok())
+            .or_else(|| outputs::online_image(online.cover_url.as_deref(), offline));
+        let info = thumbnail::Info {
+            artist: &scene.map.artist,
+            title: &scene.map.title,
+            version: &scene.map.version,
+            background: bg,
+            avatar: outputs::online_image(online.avatar_url.as_deref(), offline),
+            map_rank: online.global_rank,
+        };
+        // osu!'s own pp for the play when known (pp formulas change over time).
+        let mut shown = final_sum.clone();
+        shown.pp = online.pp.or(shown.pp);
+        thumbnail::write(&shown, &info, path).map_err(coded(4))?;
+    }
+    let sidecar = (!args.no_sidecar).then(|| outputs::side_file(&out, clips, ".json"));
+    let first_start = jobs[0].1.start;
+    let render_info = json!({
+        "preset": preset_name, "skin": p.look.skin, "width": width, "height": height,
+        "fps": fps, "codec": codec.name(), "frames": total.frames,
+        "video_seconds": (total.video_seconds * 10.0).round() / 10.0,
+        "wall_seconds": (total.wall_seconds * 10.0).round() / 10.0,
+        "realtime": (total.realtime() * 100.0).round() / 100.0,
+    });
+    if let Some(path) = &sidecar {
+        let doc = outputs::sidecar(&outputs::SidecarIn {
+            map: &scene.map,
+            replay: &rep,
+            summary: &final_sum,
+            online: &online,
+            misses: &misses,
+            video_start: first_start,
+            clips,
+            videos: &videos,
+            thumbnail: thumb.as_deref(),
+            render: &render_info,
+        });
+        std::fs::write(path, serde_json::to_vec_pretty(&doc)?)
+            .with_context(|| format!("writing {}", path.display()))?;
+    }
+
     let _ = real_hidden;
+    let what = if clips {
+        format!("{} miss clips next to {}", jobs.len(), out.display())
+    } else {
+        out.display().to_string()
+    };
     let human = format!(
-        "wrote {} ({} frames, {:.1}s video in {:.1}s: {:.0} fps, {:.2}x realtime, preset {preset_name}, skin {})",
-        out.display(),
-        sum.frames,
-        sum.video_seconds,
-        sum.wall_seconds,
-        sum.fps(),
-        sum.realtime(),
+        "wrote {what} ({} frames, {:.1}s video in {:.1}s: {:.0} fps, {:.2}x realtime, preset {preset_name}, skin {})",
+        total.frames,
+        total.video_seconds,
+        total.wall_seconds,
+        total.fps(),
+        total.realtime(),
         p.look.skin.as_deref().unwrap_or("none"),
     );
-    Ok(json!({ "ok": true, "output": out, "preset": preset_name,
-               "skin": p.look.skin, "frames": sum.frames,
-               "video_seconds": (sum.video_seconds * 10.0).round() / 10.0,
-               "wall_seconds": (sum.wall_seconds * 10.0).round() / 10.0,
-               "fps": sum.fps().round(), "realtime": (sum.realtime() * 100.0).round() / 100.0,
+    let output = if clips { Value::Null } else { json!(out) };
+    Ok(
+        json!({ "ok": true, "output": output, "clips": if clips { json!(videos) } else { Value::Null },
+               "sidecar": sidecar, "thumbnail": thumb,
+               "preset": preset_name, "online": online,
+               "skin": p.look.skin, "frames": total.frames,
+               "video_seconds": (total.video_seconds * 10.0).round() / 10.0,
+               "wall_seconds": (total.wall_seconds * 10.0).round() / 10.0,
+               "fps": total.fps().round(), "realtime": (total.realtime() * 100.0).round() / 100.0,
                "codec": codec.name(), "adapter": renderer.adapter_info, "music": music,
-               "hitsounds": hitsound_info, "score": score, "human": human }))
+               "hitsounds": hitsound_info, "score": score, "human": human }),
+    )
 }
 
 pub fn batch(replays: &[PathBuf], args: &RenderArgs, json: bool, offline: bool) -> Result<()> {

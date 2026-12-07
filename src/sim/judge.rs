@@ -164,6 +164,20 @@ impl Judgements {
         i.checked_sub(1)
             .map_or_else(State::default, |j| self.states[j])
     }
+
+    /// Map times of misses and combo breaks (slider ticks/repeats dropped).
+    pub fn miss_times(&self) -> Vec<f64> {
+        let mut prev = 0;
+        let mut out = Vec::new();
+        for (e, s) in self.events.iter().zip(&self.states) {
+            if matches!(e.kind, EventKind::Object(Hit::Miss)) || (s.combo == 0 && prev > 0) {
+                out.push(e.t);
+            }
+            prev = s.combo;
+        }
+        out.dedup();
+        out
+    }
 }
 
 const FOLLOW_RADIUS: f32 = 2.4;
@@ -488,5 +502,36 @@ mod tests {
         let j = judge(&objs, &frames, &P);
         assert_eq!(j.result, vec![Hit::Great, Hit::Great]);
         assert_eq!(j.state_at(2000.0).max_combo, 2);
+    }
+
+    #[test]
+    fn miss_times_include_misses_and_breaks() {
+        let ev = |t: f64, kind: EventKind| Event {
+            t,
+            obj: 0,
+            kind,
+            pos: Vec2::new(0.0, 0.0),
+        };
+        let st = |combo: u32| State {
+            combo,
+            ..State::default()
+        };
+        let j = Judgements {
+            events: vec![
+                ev(100.0, EventKind::Object(Hit::Miss)),
+                ev(200.0, EventKind::Object(Hit::Great)),
+                ev(
+                    300.0,
+                    EventKind::Tick {
+                        hit: false,
+                        repeat: false,
+                    },
+                ),
+                ev(400.0, EventKind::Object(Hit::Great)),
+            ],
+            states: vec![st(0), st(1), st(0), st(1)],
+            ..Judgements::default()
+        };
+        assert_eq!(j.miss_times(), vec![100.0, 300.0]);
     }
 }
