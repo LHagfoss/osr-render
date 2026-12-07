@@ -269,9 +269,11 @@ maps or hitsounds-only plus an in-app TikTok sound); face cam wanted.
 - [x] S3 9:16 polish: faint playfield edge, mods + stars in the top band,
       title truncated beside the score, `--debug-frame` safe-zone overlay
       (TikTok covers ~top 7%, bottom ~20%, a right-hand button column).
-- [ ] S4 Face cam: slot in the empty bottom band, `--facecam <video>`
-      overlaid by ffmpeg; sync by cross-correlating the cam audio with the
-      map audio, manual `--facecam-offset <ms>` fallback.
+- [x] S4 Face cam: `--facecam <video>` in a 4:3 box (9:16: top-left, from
+      under TikTok's tabs to above the playfield's circles, map info moved
+      right of it; 16:9: left of the playfield), overlaid by ffmpeg; synced
+      by cross-correlating onset envelopes of the cam audio and the song,
+      `--facecam-offset <s>` to skip the match.
 - [x] S5 `short` command: `out/shorts/<score_id>/` with the 9:16 video, a
       tall cover JPG, `caption.txt` (title, diff, mods, acc, pp, hashtags)
       and `post.json`.

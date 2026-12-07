@@ -59,6 +59,17 @@ pub struct Audio {
     pub intro: Option<IntroAudio>,
 }
 
+/// A face cam video laid over the frames.
+pub struct FaceCam {
+    pub path: PathBuf,
+    /// Box in output px `[x, y, w, h]`; the cam is centre-cropped to its shape.
+    pub rect: [u32; 4],
+    /// Seconds into the cam video shown when it first appears.
+    pub start_s: f64,
+    /// Output seconds at which it appears (after the hook).
+    pub delay_s: f64,
+}
+
 pub struct Settings {
     pub width: u32,
     pub height: u32,
@@ -73,6 +84,7 @@ pub struct Settings {
     /// Silence (seconds) before all audio: video frames shown before the
     /// audio's start, like the result hook.
     pub lead_s: f64,
+    pub facecam: Option<FaceCam>,
 }
 
 pub struct Encoder {
@@ -83,7 +95,7 @@ pub struct Encoder {
 }
 
 /// `atempo` accepts 0.5..=2.0 per instance; chain for anything outside that.
-fn atempo_chain(mut rate: f64) -> Vec<String> {
+pub(crate) fn atempo_chain(mut rate: f64) -> Vec<String> {
     let mut parts = Vec::new();
     while rate > 2.0 {
         parts.push("atempo=2.0".to_string());
@@ -195,6 +207,7 @@ pub fn ffmpeg_args(out: &Path, s: &Settings) -> Vec<String> {
     } else {
         String::new()
     };
+    let has_audio = music_chain.is_some() || hits_input.is_some();
     let graph = match (music_chain, hits_input) {
         (Some(m), Some(h)) => Some(format!(
             "{m}[m];[m][{h}:a]amix=inputs=2:normalize=0:duration=shortest,alimiter=limit=0.98:level=0{lead}[a]"
@@ -203,22 +216,33 @@ pub fn ffmpeg_args(out: &Path, s: &Settings) -> Vec<String> {
         (None, Some(h)) => Some(format!("[{h}:a]alimiter=limit=0.98:level=0{lead}[a]")),
         (None, None) => None,
     };
-    if let Some(g) = graph {
-        a.extend(["-filter_complex".into(), g]);
-        a.extend(
-            [
-                "-map",
-                "0:v",
-                "-map",
-                "[a]",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "192k",
-                "-shortest",
-            ]
-            .map(String::from),
-        );
+    let cam_chain = s.facecam.as_ref().map(|f| {
+        if f.start_s > 0.0 {
+            a.extend(["-ss".into(), format!("{:.3}", f.start_s)]);
+        }
+        a.extend(["-i".into(), f.path.display().to_string()]);
+        let cam_idx = inputs + usize::from(hits_input.is_some());
+        let [x, y, w, h] = f.rect;
+        // Centre-crop to the box's shape, then scale; it appears at delay_s
+        // and the last frame is dropped (not frozen) if the cam ends early.
+        format!(
+            "[{cam_idx}:v]crop='min(iw,ih*{w}/{h})':'min(ih,iw*{h}/{w})',scale={w}:{h},setsar=1,\
+             setpts=PTS-STARTPTS+{:.3}/TB[cam];[0:v][cam]overlay={x}:{y}:eof_action=pass[v]",
+            f.delay_s
+        )
+    });
+    let graph = [graph, cam_chain.clone()]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(";");
+    if !graph.is_empty() {
+        a.extend(["-filter_complex".into(), graph]);
+    }
+    let video_out = if cam_chain.is_some() { "[v]" } else { "0:v" };
+    a.extend(["-map".into(), video_out.into()]);
+    if has_audio {
+        a.extend(["-map", "[a]", "-c:a", "aac", "-b:a", "192k", "-shortest"].map(String::from));
     }
     a.extend(["-c:v".into(), s.codec.name().into()]);
     match s.codec {
@@ -368,6 +392,7 @@ mod tests {
             hitsounds: None,
             log_dir: PathBuf::from("debug"),
             lead_s: 0.0,
+            facecam: None,
         };
         let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
         assert!(a.contains("-ss 1.500 -i a.mp3"), "{a}");
@@ -393,11 +418,48 @@ mod tests {
             hitsounds: Some("h.wav".into()),
             log_dir: PathBuf::from("debug"),
             lead_s: 0.0,
+            facecam: None,
         };
         let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
         assert!(a.contains("-i a.mp3 -i h.wav"), "{a}");
         assert!(a.contains("[1:a]volume=0.700,apad[m];[m][2:a]amix"), "{a}");
         assert!(a.contains("-map [a]"), "{a}");
+    }
+
+    #[test]
+    fn facecam_is_the_input_after_the_hitsounds() {
+        let s = Settings {
+            width: 1080,
+            height: 1920,
+            fps: 60,
+            codec: Codec::X264,
+            bitrate: "6M".into(),
+            audio: Some(Audio {
+                path: "a.mp3".into(),
+                start_ms: 0.0,
+                rate: 1.0,
+                volume: 1.0,
+                intro: None,
+            }),
+            hitsounds: Some("h.wav".into()),
+            log_dir: PathBuf::from("debug"),
+            lead_s: 1.0,
+            facecam: Some(FaceCam {
+                path: "cam.mp4".into(),
+                rect: [24, 144, 328, 246],
+                start_s: 12.5,
+                delay_s: 1.0,
+            }),
+        };
+        let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
+        assert!(a.contains("-i h.wav -ss 12.500 -i cam.mp4"), "{a}");
+        assert!(a.contains("adelay=1000:all=1[a];[3:v]crop="), "{a}");
+        assert!(a.contains("scale=328:246"), "{a}");
+        assert!(
+            a.contains("[0:v][cam]overlay=24:144:eof_action=pass[v]"),
+            "{a}"
+        );
+        assert!(a.contains("-map [v] -map [a]"), "{a}");
     }
 
     #[test]
@@ -421,6 +483,7 @@ mod tests {
             hitsounds: Some("h.wav".into()),
             log_dir: PathBuf::from("debug"),
             lead_s: 0.0,
+            facecam: None,
         };
         let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
         assert!(

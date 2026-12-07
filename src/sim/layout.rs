@@ -41,6 +41,8 @@ pub struct Layout {
     pub info: Option<[f32; 2]>,
     /// Portrait only: darken outside this vertical span (playfield top, bottom).
     pub dim_outside: Option<[f32; 2]>,
+    /// Face cam box `[x, y, w, h]` (4:3, even px) when one is shown.
+    pub facecam: Option<[f32; 4]>,
 }
 
 impl Layout {
@@ -66,6 +68,7 @@ impl Layout {
             keys: [w - m, h / 2.0],
             info: None,
             dim_outside: None,
+            facecam: None,
         }
     }
 
@@ -101,7 +104,37 @@ impl Layout {
             stats: [w - m, h * 0.075],
             info: Some([m, h * 0.075]),
             dim_outside: Some([pf_top, pf_bottom]),
+            facecam: None,
         }
+    }
+
+    /// Make room for a 4:3 face cam. Portrait: the top-left corner, from
+    /// below TikTok's tabs to where circles on the playfield's top edge can
+    /// reach; the map info moves right of it. Landscape: the empty column
+    /// left of the playfield, a little above the middle.
+    pub fn with_facecam(mut self, width: u32, height: u32) -> Self {
+        let (w, h) = (width as f32, height as f32);
+        let m = 14.0 * self.ui;
+        let even = |v: f32| (v / 2.0).floor() * 2.0;
+        let [x, y, cw, ch] = match self.aspect {
+            Aspect::Portrait => {
+                let top = h * 0.075;
+                let bottom = self.pf.offset.y - 40.0 * self.pf.scale;
+                let ch = even(bottom - top);
+                [m, top, even(ch * 4.0 / 3.0), ch]
+            }
+            Aspect::Landscape => {
+                let cw = even((self.pf.offset.x - 2.0 * m).min(w * 0.25));
+                let ch = even(cw * 3.0 / 4.0);
+                [m, h * 0.42 - ch / 2.0, cw, ch]
+            }
+        };
+        let (x, y) = (x.round(), y.round());
+        self.facecam = Some([x, y, cw, ch]);
+        if let Some(info) = &mut self.info {
+            info[0] = x + cw + m;
+        }
+        self
     }
 }
 
@@ -142,5 +175,19 @@ mod tests {
         assert!(l.hit_error[1] > bottom && l.keys[1] < 1920.0 * 0.8);
         // Right-hand stats stay left of the button column.
         assert!(l.counts[0] < 1080.0 * BUTTONS_X && l.keys[0] < 1080.0 * BUTTONS_X);
+    }
+
+    #[test]
+    fn facecam_fits_beside_the_info_and_above_the_circles() {
+        let l = Layout::new(1080, 1920).with_facecam(1080, 1920);
+        let [x, y, w, h] = l.facecam.unwrap();
+        assert!(y >= 1920.0 * 0.07, "under TikTok's tabs");
+        assert!(y + h <= l.pf.offset.y - 40.0 * l.pf.scale + 1.0);
+        assert!(h >= 200.0 && w % 2.0 == 0.0 && h % 2.0 == 0.0);
+        assert_eq!((w / h * 3.0).round(), 4.0);
+        assert!(l.info.unwrap()[0] > x + w);
+        let land = Layout::new(1920, 1080).with_facecam(1920, 1080);
+        let [x, _, w, _] = land.facecam.unwrap();
+        assert!(x + w < land.pf.offset.x, "left of the playfield");
     }
 }

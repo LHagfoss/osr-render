@@ -5,7 +5,7 @@ session (see `AGENTS.md` › Session start and end).
 
 ## Status
 
-**Phase:** 2. M6 (TikTok shorts, 9:16) in progress on `proto/aspect-layouts` (S1–S3, S5, S5b done). M1–M3 done; most of M4 and M5 done (2026-12-07): skins, presets,
+**Phase:** 2. M6 (TikTok shorts, 9:16) in progress on `proto/aspect-layouts` (S1–S5b done). M1–M3 done; most of M4 and M5 done (2026-12-07): skins, presets,
 batch, judging, HUD (combo/accuracy/pp), judgement popups, hitsounds, slider
 ticks, agent skill. Advanced HUD (2026-12-07): lazer score, rolling numbers,
 key overlay, hit error bar + UR, animated result screen, background blur +
@@ -103,6 +103,15 @@ Live rank icon verified with `cargo run --release -- render assets/test/solo-rep
   (`cut45`, frames inspected); `--max-seconds 9` exits 1. Uncut `short`
   is 57.9 s (hook + intro + play + result). 16:9 gameplay, intro and result
   frames pixel-identical to the S5 build.
+- S4 face cam works: `osr-render --json short <osr> --skin aristia
+  --facecam debug/facecam-test/cam-hard.mp4 -o debug/facecam-test/short`
+  (synthetic cam: test pattern, song at DT speed from 8.25 s, low-passed,
+  echoed, under pink noise) synced to offset 8.255 s (match 1.8; the right
+  song with no noise scores 1.6, a wrong song or noise 1.05, threshold
+  1.25) and rendered 57.9 s at 4.57x realtime; a clock cam shows cam time
+  28 s at video 0 with `--start 30000` (expected 28.26). Frames inspected
+  (`short-30s.png`, `slots.png`, `slot-land-small.png`). 16:9 frames without
+  a cam pixel-identical to S5.
 - Known 9:16 limits: the playfield's right edge runs under TikTok's
   (see-through) button column; shrinking it was judged worse. on low-CS maps (big circles) a circle on the playfield's
   bottom edge can still touch the UR label (the room left is 40 osu! px); the
@@ -132,13 +141,16 @@ Live rank icon verified with `cargo run --release -- render assets/test/solo-rep
 ## Exact next step
 
 M6 (TikTok shorts, see `PROJECT_PLAN.md` › M6) is the active milestone.
-S1–S3, S5 and S5b are done. Next, S4 (face cam): `--facecam <video>` in
-`src/main.rs` › `RenderArgs`, overlaid by ffmpeg in `src/encode/mod.rs` ›
-`args` into the bottom band below the key overlay (`Layout::keys` row 2 to
-80% of the height), synced by cross-correlating the cam's audio with the
-map audio (new `src/audio/sync.rs`), `--facecam-offset <ms>` to override.
-Then S6 (TikTok upload; `short.rs` › `MAX_SECONDS` becomes the API's
-`max_video_post_duration_sec`).
+S1–S5b are done. Next, S6 (TikTok upload): a new `src/fetch/tiktok.rs`
+(Content Posting API, the only network code besides the osu! API) with
+OAuth through `src/config/` (token stored like `credentials.toml`, secret
+asked for, never printed), `publish tiktok <folder>` in `src/main.rs`
+uploading `video.mp4` to drafts and setting `post.json` to `"posted"`, a
+ledger in `cache/` against double posts, and `short.rs` › `MAX_SECONDS`
+from the API's `max_video_post_duration_sec`. Needs the user's TikTok
+developer app first (client key/secret).
+Before S6, a real face cam recording from the user would be worth a test:
+the sync is only proven on synthetic cams.
 
 Older optional polish:
 1. Slider-tail judging is more lenient than lazer (live score up to +1.7%):
@@ -242,6 +254,8 @@ Check a render: `osr-render render <osr>` writes `.mp4`, `.json`, `.jpg` in
   un-premultiplies after linear sampling (no dark fringes).
 - 2026-12-07: skin combo colours win over the beatmap's unless
   `look.beatmap_colors = true`.
+- 2026-12-07: Face cam slot is the top-left corner on 9:16 (from 7.5% of the height to 40 osu! px above the playfield, 4:3, ~328×246 at 1080p): the planned "empty bottom band" does not exist; below the HUD rows is TikTok's caption area. Hidden during the hook (no cam frame for the frozen result).
+- 2026-12-07: Face cam sync = onset envelopes (8 kHz mono, high-pass 1.5 kHz, rise in log energy per 10 ms), coarse search at 50 ms over all lags with at least half the song overlapping, the 12 best coarse peaks (1 s apart) refined at 10 ms; confidence = best / second refined peak. A z-score over all lags failed (5.2 on a correct match): a steady beat makes every bar-aligned lag score well. No FFT crate: brute force is ~1 s for a 70 s cam.
 - 2026-12-07: Highlights score windows by live-pp climb per ms (gradual pp rises fastest through hard sections and drops at misses; no separate strain pass needed). A finish window is shorter (the result screen shares the budget) and gets +10% of peak pp; open windows must stop at least the result screen's span before the finish, because stopping 1 s short of the end (Say Goodbye at 45 s, late misses) drops the payoff.
 - 2026-12-07: The hook is frozen frames before the range (`video::Hook`) at result start + (result − 2.5 s), and `encode::Settings::lead_s` delays the whole mixed audio with one `adelay` at the end of the graph, so music, intro audio and hitsounds stay in sync without touching their own offsets.
 - 2026-12-07: hitsound default volume 0.3, music 0.7: at 0.6 the Rafis samples

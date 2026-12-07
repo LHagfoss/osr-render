@@ -1,6 +1,8 @@
 mod audio;
 mod config;
+mod debug_frame;
 mod encode;
+mod facecam;
 mod fetch;
 mod font;
 mod job;
@@ -206,6 +208,15 @@ pub struct RenderArgs {
     /// shorts). Needs the result screen.
     #[arg(long, value_name = "SECONDS")]
     pub hook: Option<f64>,
+    /// Face cam video to lay over the render (4:3 box: top-left on 9:16, left
+    /// of the playfield on 16:9). Synced by matching its audio to the song,
+    /// so the recording needs the game sound in it.
+    #[arg(long, value_name = "VIDEO")]
+    pub facecam: Option<PathBuf>,
+    /// Skip the audio match: seconds into the face cam video where the song
+    /// starts (its audio file position 0). The result's `facecam.offset_s`.
+    #[arg(long, value_name = "SECONDS", allow_hyphen_values = true)]
+    pub facecam_offset: Option<f64>,
     /// Do not write <video>.json with the play's details next to the video.
     #[arg(long)]
     pub no_sidecar: bool,

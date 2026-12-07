@@ -67,6 +67,14 @@ osr-render --json short ~/Downloads/<replay>.osr      # tiktok preset, full map
   finish (and result screen) preferred, 1.5 s lead-in, no intro. `post.json`
   and the result have `highlight` (`start_ms`, `end_ms`, `finish`) or null.
   The cover is the hook frame.
+- Face cam: `--facecam <video>` puts the recording in a 4:3 box (top-left
+  on 9:16, beside the map info; left of the playfield on 16:9), hidden
+  during the hook. It syncs by finding the song in the cam's audio, so the
+  recording needs the game sound (desktop capture or speakers the mic
+  hears). No match (exit 1) → ask the user, or pass `--facecam-offset <s>`
+  (seconds into the cam where the song starts). The result and `post.json`
+  have `facecam` (`offset_s`, `confidence`, `source`, `rect`); reuse
+  `offset_s` for another render of the same recording.
 - It never posts anything. Show the user the cover and caption and let them
   decide. A folder whose `post.json` says `"status": "posted"` is never
   overwritten (error).
@@ -96,7 +104,8 @@ result screen), `--no-background`, `--no-audio`
 hit error bar or result screen), `--start/--end <map ms>` (clip),
 `--around-miss [s]`, `--max-seconds <s>` (cut a longer video to its best
 stretch, see the short section; not with `--start/--end/--around-miss`),
-`--hook <s>` (open with the frozen result screen), `--no-sidecar`, `--no-thumbnail`,
+`--hook <s>` (open with the frozen result screen), `--facecam <video>` and
+`--facecam-offset <s>` (see the short section), `--no-sidecar`, `--no-thumbnail`,
 `--debug-frame <ms|mid|obj:N|intro:MS|result:MS>` (one PNG into `debug/` instead of a
 video; `intro:2500` = 2.5 s into the intro, `result:2500` = 2.5 s into the result screen),
 `--safe-zones` (with `--debug-frame` on a 9:16 video: tints the areas TikTok's

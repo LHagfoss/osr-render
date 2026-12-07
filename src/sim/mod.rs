@@ -317,6 +317,13 @@ impl Scene {
         scene
     }
 
+    /// Make room for a face cam; returns its box `[x, y, w, h]` in output px.
+    pub fn use_facecam(&mut self) -> [f32; 4] {
+        let (w, h) = (self.width as u32, self.height as u32);
+        self.layout = self.layout.with_facecam(w, h);
+        self.layout.facecam.unwrap_or_default()
+    }
+
     pub fn set_pp(&mut self, pp: pp::Timeline) {
         self.pp_t = pp.iter().map(|p| p.0).collect();
         self.pp = pp;

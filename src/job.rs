@@ -256,6 +256,13 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         width,
         height,
     );
+    let cam_rect = match &args.facecam {
+        Some(cam) if !cam.exists() => {
+            return Err(anyhow::anyhow!("face cam not found: {}", cam.display())).map_err(coded(2));
+        }
+        Some(_) => Some(scene.use_facecam()),
+        None => None,
+    };
     let n = scene.map.objects.len();
     let pp_timeline = match crate::sim::pp::timeline(
         &scene.map.source,
@@ -340,7 +347,8 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
 
     let want_music = p.audio.music.unwrap() && args.debug_frame.is_none();
     let want_bg = p.look.background.unwrap();
-    let set_dir = if want_music || want_bg || p.audio.hitsounds.unwrap() {
+    let cam_sync = args.facecam.is_some() && args.facecam_offset.is_none();
+    let set_dir = if want_music || want_bg || p.audio.hitsounds.unwrap() || cam_sync {
         match fetch::beatmapset(scene.map.beatmap_set_id, offline) {
             Ok(d) => Some(d),
             Err(e) => {
@@ -433,7 +441,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
     });
 
     if let Some(at) = &args.debug_frame {
-        return debug_png(
+        return crate::debug_frame::debug_png(
             &scene,
             at,
             width,
@@ -444,6 +452,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
             args.output.clone(),
             &preset_name,
             args.safe_zones,
+            cam_rect,
         );
     }
 
@@ -461,6 +470,19 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
             }
             found
         }),
+    };
+    let cam = match (&args.facecam, cam_rect) {
+        (Some(path), Some(rect)) => {
+            let song = args.audio.clone().or_else(|| {
+                set_dir
+                    .as_deref()
+                    .and_then(|d| fetch::find_in_set(d, &scene.map.audio_file))
+            });
+            let synced = crate::facecam::sync(path, args.facecam_offset, song.as_deref(), &scene)
+                .map_err(coded(1))?;
+            Some((path.clone(), rect, synced))
+        }
+        _ => None,
     };
     let (auto_start, auto_end) = scene.time_range();
     let full = match cut {
@@ -572,6 +594,10 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
             hitsounds: hitsound_track.as_ref().map(|w| w.0.clone()),
             log_dir: config::debug_dir(),
             lead_s: hook.map_or(0.0, |h| h.frames as f64 / fps as f64),
+            facecam: cam.as_ref().map(|(path, rect, synced)| {
+                let hook_s = hook.map_or(0.0, |h| h.frames as f64 / fps as f64);
+                crate::facecam::overlay(path.clone(), *rect, *synced, range.start, rate, hook_s)
+            }),
         };
         let sum = video::render(&scene, &mut renderer, path, &settings, range, hook, json)
             .map_err(coded(4))?;
@@ -647,6 +673,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
                "hitsounds": hitsound_info, "score": score,
                "highlight": cut.map(|c| json!({ "start_ms": c.start.round(), "end_ms": c.end.round(), "finish": c.finish })),
                "hook_seconds": hook.map_or(0.0, |h| h.frames as f64 / fps as f64),
+               "facecam": cam.as_ref().map(|(_, rect, s)| s.json(*rect)),
                "human": human }),
     )
 }
@@ -685,96 +712,4 @@ pub fn batch(replays: &[PathBuf], args: &RenderArgs, json: bool, offline: bool) 
         ));
     }
     Ok(())
-}
-
-/// Tint TikTok's covered areas red (debug frames only).
-fn shade_safe_zones(pixels: &mut [u8], width: u32, height: u32) {
-    for [x, y, w, h] in crate::sim::layout::tiktok_covered(width, height) {
-        let (x0, y0) = (x as u32, y as u32);
-        let (x1, y1) = (((x + w) as u32).min(width), ((y + h) as u32).min(height));
-        for py in y0..y1 {
-            for px in x0..x1 {
-                let i = ((py * width + px) * 4) as usize;
-                pixels[i] = (pixels[i] as f32 * 0.6 + 255.0 * 0.4) as u8;
-                pixels[i + 1] = (pixels[i + 1] as f32 * 0.6) as u8;
-                pixels[i + 2] = (pixels[i + 2] as f32 * 0.6) as u8;
-            }
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn debug_png(
-    scene: &Scene,
-    at: &str,
-    width: u32,
-    height: u32,
-    background: Option<image::RgbaImage>,
-    atlas: Option<image::RgbaImage>,
-    overlay: Option<image::RgbaImage>,
-    output: Option<PathBuf>,
-    preset_name: &str,
-    safe_zones: bool,
-) -> Result<Value> {
-    let t = if at == "mid" {
-        let (a, b) = scene.time_range();
-        (a + b) / 2.0
-    } else if let Some(ms) = at.strip_prefix("intro:") {
-        let ms: f64 = ms.parse().context("intro:<ms into the intro screen>")?;
-        scene
-            .intro_start()
-            .context("this render has no intro screen")?
-            + ms * scene.mods.clock_rate
-    } else if let Some(ms) = at.strip_prefix("result:") {
-        let ms: f64 = ms.parse().context("result:<ms into the result screen>")?;
-        scene
-            .result_start()
-            .context("this render has no result screen")?
-            + ms * scene.mods.clock_rate
-    } else if let Some(n) = at.strip_prefix("obj:") {
-        let n: usize = n.parse().context("obj:<index>")?;
-        scene
-            .map
-            .objects
-            .get(n)
-            .context("object index out of range")?
-            .t
-    } else {
-        at.parse::<f64>().context(
-            "--debug-frame takes a time in ms, \"mid\", \"obj:<index>\", \"intro:<ms>\" or \"result:<ms>\"",
-        )?
-    };
-    let mut renderer = render::Renderer::new(render::Options {
-        width,
-        height,
-        blur_samples: 1,
-        background,
-        skin_atlas: atlas,
-        overlay,
-    })
-    .map_err(coded(4))?;
-    let list = scene.draw(t);
-    let sprites = list.sprites.len();
-    let start = std::time::Instant::now();
-    let mut pixels = renderer.render(&[list]).map_err(coded(4))?;
-    if safe_zones && height > width {
-        shade_safe_zones(&mut pixels, width, height);
-    }
-    let gpu_ms = start.elapsed().as_secs_f64() * 1000.0;
-    let out = output.unwrap_or_else(|| config::debug_dir().join("debug_frame.png"));
-    if let Some(dir) = out.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    image::save_buffer(&out, &pixels, width, height, image::ColorType::Rgba8)
-        .with_context(|| format!("writing {}", out.display()))?;
-    let human = format!(
-        "wrote {} at t={t:.0}ms ({} sprites, {:.1} ms, preset {preset_name})",
-        out.display(),
-        sprites,
-        gpu_ms,
-    );
-    Ok(
-        json!({ "ok": true, "output": out, "time_ms": t, "sprites": sprites, "preset": preset_name,
-               "adapter": renderer.adapter_info, "frame_ms": gpu_ms, "human": human }),
-    )
 }

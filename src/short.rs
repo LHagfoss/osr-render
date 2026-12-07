@@ -172,6 +172,7 @@ pub fn short(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Res
         "duration_s": duration,
         "hook_seconds": hook,
         "highlight": r["highlight"],
+        "facecam": r["facecam"],
         "width": render["width"],
         "height": render["height"],
         "score_id": sidecar["play"]["score_id"],

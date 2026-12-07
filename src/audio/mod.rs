@@ -2,6 +2,8 @@
 //! mixes with the music. Samples come from the beatmap folder (custom indexes), then
 //! the skin; each file is decoded once with ffmpeg.
 
+pub mod sync;
+
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
