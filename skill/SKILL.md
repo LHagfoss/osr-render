@@ -23,7 +23,8 @@ osr-render --json render ~/Downloads/<replay>.osr --preset nomod  # named preset
 osr-render --json batch ~/Downloads/a.osr ~/Downloads/b.osr       # several, one result line each
 ```
 
-- Output: `out/<player> - <artist> - <title> [<diff>] +<mods>.mp4` in the repo.
+- Output: `out/<player> - <artist> - <title> [<diff>] +<mods>.mp4` in the repo
+  (no ` +<mods>` for a no-mod play).
   `-o <path>` overrides it. The result's `output` field holds the path.
 - The beatmap is found by the replay's beatmap hash (osu! API, else public
   mirrors), so any replay filename works. Fallbacks: the ID in a lazer filename
@@ -71,9 +72,10 @@ hit error bar or result screen), `--start/--end <map ms>` (clip),
 `--debug-frame <ms|mid|obj:N|result:MS>` (one PNG into `debug/` instead of a
 video; `result:2500` = 2.5 s into the result screen), `--no-hd-fade`.
 
-What the video shows by default: lazer score, accuracy and pp (top right),
-combo (bottom left), a key overlay with press bars, counts and tapping BPM
-(right), a hit error bar with UR (bottom centre), and an animated result screen
+What the video shows by default: lazer score, accuracy with the live rank and
+pp (top right), the player's avatar and name (top left), combo (bottom left),
+a key overlay with presses and counts (right), live 300/100/50/miss counts
+(bottom right), a hit error bar with UR (bottom centre), and an animated result screen
 (7 s) at the end that is the thumbnail's card (avatar, map, lazer mod icons,
 acc, combo, 300/100/50/miss, rank, pp, score) sliding in part by part. Score,
 accuracy and pp count smoothly toward new values, like lazer.
