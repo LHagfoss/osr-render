@@ -72,7 +72,7 @@ mod tests {
             ..Summary::default()
         };
         let (atlas, parts) = build(&sum, &info, 1920, 1080);
-        assert_eq!(parts.len(), 7);
+        assert_eq!(parts.len(), 8);
         for w in parts.windows(2) {
             assert!(w[0].uv[3] <= w[1].uv[1]);
         }

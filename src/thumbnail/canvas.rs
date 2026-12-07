@@ -150,9 +150,10 @@ impl Canvas {
     /// A circular crop of `img`, `size` logical px across, at top-left `(x, y)`,
     /// with a white ring.
     pub fn avatar(&mut self, img: &image::DynamicImage, [x, y]: [f32; 2], size: f32) {
+        let ring = (size * 0.035).max(1.5);
         self.rounded_rect(
-            [x - 4.0, y - 4.0, size + 8.0, size + 8.0],
-            size / 2.0 + 4.0,
+            [x - ring, y - ring, size + 2.0 * ring, size + 2.0 * ring],
+            size / 2.0 + ring,
             [1.0, 1.0, 1.0, 0.9],
         );
         let ps = (size * self.k).round().max(1.0) as u32;

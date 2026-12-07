@@ -1,5 +1,5 @@
-//! Fonts and textures for the thumbnail: Inter (lazer's UI font family that is
-//! free to use; Torus needs a commercial licence) with system fallbacks for
+//! Fonts and textures for the thumbnail: Nunito (rounded like lazer's Torus,
+//! which needs a commercial licence; Nunito is OFL) with system fallbacks for
 //! CJK, and lazer's mod icons from osu-resources. Everything is downloaded once
 //! into `cache/`; without network the thumbnail falls back to system fonts and
 //! text-only mod badges.
@@ -18,7 +18,7 @@ const FALLBACKS: &[&str] = &[
     "/System/Library/Fonts/AppleSDGothicNeo.ttc",
     "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
 ];
-/// Used first when Inter cannot be downloaded.
+/// Used first when Nunito cannot be downloaded.
 const SYSTEM_MAIN: &[&str] = &[
     "/System/Library/Fonts/Supplemental/Arial Rounded Bold.ttf",
     "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
@@ -64,9 +64,9 @@ impl Face {
 }
 
 pub struct Assets {
-    /// Semibold, for most text.
+    /// Medium, for most text.
     pub body: Face,
-    /// Extrabold, for the title, numbers and the rank letter.
+    /// Bold, for the title, numbers and the rank letter.
     pub heavy: Face,
     /// `mod-icon.png`: the white hexagon behind a mod glyph (135×100).
     pub hexagon: Option<RgbaImage>,
@@ -96,7 +96,7 @@ impl Assets {
     /// Fonts and the icons for `acronyms`, downloading what is not cached.
     /// Failures are warnings; whatever is missing falls back.
     pub fn load(acronyms: &[String], offline: bool) -> Assets {
-        let inter = |w| match fetch::inter(w, offline) {
+        let ui = |w| match fetch::ui_font(w, offline) {
             Ok(p) => font_file(&p),
             Err(e) => {
                 eprintln!("warning: thumbnail font: {e:#}");
@@ -113,8 +113,8 @@ impl Assets {
             })
             .collect();
         Assets {
-            body: Face::new(inter(600)),
-            heavy: Face::new(inter(800)),
+            body: Face::new(ui(500)),
+            heavy: Face::new(ui(700)),
             hexagon: res("Textures/Icons/BeatmapDetails/mod-icon.png"),
             extender: res("Textures/Icons/BeatmapDetails/mod-icon-extender.png"),
             icons,

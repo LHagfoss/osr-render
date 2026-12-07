@@ -168,18 +168,18 @@ pub fn osu_resource(rel: &str, offline: bool) -> Result<PathBuf> {
     download(&format!("{OSU_RESOURCES}/{rel}"), offline)
 }
 
-fn inter_url(weight: u16) -> String {
-    format!("https://cdn.jsdelivr.net/fontsource/fonts/inter@5.2.5/latin-{weight}-normal.ttf")
+fn ui_font_url(weight: u16) -> String {
+    format!("https://cdn.jsdelivr.net/fontsource/fonts/nunito@5.3.1/latin-{weight}-normal.ttf")
 }
 
-/// Inter (OFL; also bundled with osu!lazer), latin subset, at `weight` (100-900).
-pub fn inter(weight: u16, offline: bool) -> Result<PathBuf> {
-    download(&inter_url(weight), offline)
+/// The UI font: Nunito (OFL, rounded), latin subset, at `weight` (200-1000).
+pub fn ui_font(weight: u16, offline: bool) -> Result<PathBuf> {
+    download(&ui_font_url(weight), offline)
 }
 
-/// Inter if it is already cached (no network).
-pub fn inter_cached(weight: u16) -> Option<PathBuf> {
-    Some(cached_path(&inter_url(weight))).filter(|p| p.exists())
+/// The UI font if it is already cached (no network).
+pub fn ui_font_cached(weight: u16) -> Option<PathBuf> {
+    Some(cached_path(&ui_font_url(weight))).filter(|p| p.exists())
 }
 
 fn cached_path(url: &str) -> PathBuf {
