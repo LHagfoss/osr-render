@@ -243,6 +243,10 @@ pub struct Beatmap {
     pub md5: String,
     pub audio_file: String,
     pub background_file: String,
+    /// Mapper's audio preview point in ms (negative if unset).
+    pub preview_time: i32,
+    /// Dominant BPM of the beatmap (before clock-rate mods).
+    pub bpm: f64,
     pub stack_leniency: f32,
     pub cs: f32,
     pub ar: f32,
@@ -363,6 +367,8 @@ impl Beatmap {
         if combo_colors.is_empty() {
             combo_colors = vec![[255, 192, 0], [0, 202, 0], [18, 124, 255], [242, 24, 57]];
         }
+        let last_t = objects.iter().map(|o| o.end_t).fold(0.0, f64::max);
+        let bpm = dominant_bpm(&map.control_points.timing_points, last_t);
         Ok(Self {
             source: path.to_path_buf(),
             artist: map.artist,
@@ -374,6 +380,8 @@ impl Beatmap {
             md5,
             audio_file: map.audio_file,
             background_file: map.background_file,
+            preview_time: map.preview_time,
+            bpm,
             stack_leniency: map.stack_leniency,
             cs: map.circle_size,
             ar: map.approach_rate,
@@ -390,6 +398,7 @@ impl Beatmap {
         self.cs = mods.cs(self.cs);
         self.ar = mods.ar_od(self.ar);
         self.od = mods.ar_od(self.od);
+        self.hp = mods.ar_od(self.hp);
         if mods.hard_rock {
             let flip = |p: &mut Vec2| p.y = 384.0 - p.y;
             for o in &mut self.objects {
@@ -432,6 +441,31 @@ impl Beatmap {
             }
         }
         c
+    }
+}
+
+/// Dominant BPM: the uninherited timing point covering the longest span of the map.
+fn dominant_bpm(points: &[rosu_map::section::timing_points::TimingPoint], last_t: f64) -> f64 {
+    if points.is_empty() {
+        return 0.0;
+    }
+    let mut best_beat_len = points[0].beat_len;
+    let mut best_dur = -1.0f64;
+    for (i, p) in points.iter().enumerate() {
+        if p.beat_len <= 0.0 {
+            continue;
+        }
+        let end = points.get(i + 1).map_or(last_t.max(p.time), |n| n.time);
+        let dur = (end - p.time).max(0.0);
+        if dur > best_dur {
+            best_dur = dur;
+            best_beat_len = p.beat_len;
+        }
+    }
+    if best_beat_len > 0.0 {
+        60_000.0 / best_beat_len
+    } else {
+        0.0
     }
 }
 

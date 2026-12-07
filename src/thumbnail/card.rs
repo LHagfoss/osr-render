@@ -4,6 +4,7 @@
 
 use image::RgbaImage;
 
+use super::intro::{self, IntroInfo};
 use super::{Info, layers, rect};
 use crate::sim::result::{CardPart, Summary};
 
@@ -11,10 +12,19 @@ const PAD: u32 = 2;
 
 /// Overlay texture and the layers in it, for a `width`×`height` video. The
 /// 1280×720 design is scaled to the video height and centred horizontally.
-pub fn build(sum: &Summary, info: &Info, width: u32, height: u32) -> (RgbaImage, Vec<CardPart>) {
+pub fn build(
+    sum: &Summary,
+    info: &Info,
+    intro_info: Option<&IntroInfo>,
+    width: u32,
+    height: u32,
+) -> (RgbaImage, Vec<CardPart>) {
     let k = height as f32 / super::H as f32;
     let x_off = (width as f32 - super::W as f32 * k) / 2.0;
-    let parts = layers(sum, info, k);
+    let mut parts = layers(sum, info, k);
+    if let Some(ii) = intro_info {
+        parts.extend(intro::layers(ii, k));
+    }
     let tw = parts.iter().map(|(_, c)| c.img.width()).max().unwrap_or(1);
     let th: u32 = parts.iter().map(|(_, c)| c.img.height() + PAD).sum();
     let mut atlas = RgbaImage::new(tw, th.max(1));
@@ -71,7 +81,7 @@ mod tests {
             rank: "A".into(),
             ..Summary::default()
         };
-        let (atlas, parts) = build(&sum, &info, 1920, 1080);
+        let (atlas, parts) = build(&sum, &info, None, 1920, 1080);
         assert_eq!(parts.len(), 8);
         for w in parts.windows(2) {
             assert!(w[0].uv[3] <= w[1].uv[1]);

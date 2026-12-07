@@ -63,16 +63,20 @@ and `final` (16x blur, 40 Mbit/s).
 
 `--skin <name|path|none>`, `--width`, `--height`, `--fps`, `--blur-samples N`,
 `--bitrate 20M`, `--background-dim 0..1`, `--background-blur <px>` (0 = sharp),
-`--parallax <0..0.2>` (0 = off), `--judgement-size <x>`, `--no-result` (skip the
+`--parallax <0..0.2>` (0 = off), `--judgement-size <x>`, `--no-intro` (skip the
+map-stats intro), `--intro-seconds <s>` (default 5), `--no-result` (skip the
 result screen), `--no-background`, `--no-audio`
 (no music), `--no-hitsounds`, `--music-volume 0..1`, `--hitsound-volume 0..1`,
 `--audio-offset <ms>` (positive = music later), `--no-hud` (also no keys,
 hit error bar or result screen), `--start/--end <map ms>` (clip),
 `--around-miss [s]`, `--no-sidecar`, `--no-thumbnail`,
-`--debug-frame <ms|mid|obj:N|result:MS>` (one PNG into `debug/` instead of a
-video; `result:2500` = 2.5 s into the result screen), `--no-hd-fade`.
+`--debug-frame <ms|mid|obj:N|intro:MS|result:MS>` (one PNG into `debug/` instead of a
+video; `intro:2500` = 2.5 s into the intro, `result:2500` = 2.5 s into the result screen), `--no-hd-fade`.
 
-What the video shows by default: lazer score, accuracy with the live rank and
+What the video shows by default: a 5 s animated map-stats intro (banner artwork,
+status, star rating, title/artist/diff/mapper, effective CS/AR/OD/HP/BPM/length,
+total plays and mods, with muffled song-preview audio), then gameplay with lazer
+score, accuracy with the live rank and
 pp (top right), the player's avatar and name (top left), combo (bottom left),
 a key overlay with presses and counts (right), live 300/100/50/miss counts
 (bottom right), a hit error bar with UR (bottom centre), and an animated result screen
@@ -97,7 +101,7 @@ extends = "nomod"
 [video]  # width, height, fps, blur_samples, bitrate
 [look]   # skin, background, background_dim, background_blur, parallax, cursor_size, beatmap_colors
 [hud]    # combo, accuracy, pp, judgements, show_300, judgement_size, score, keys,
-         # hit_error, result_screen, result_seconds
+         # hit_error, intro_screen, intro_seconds, result_screen, result_seconds
 [audio]  # music, music_volume, hitsounds, hitsound_volume, offset_ms
 ```
 

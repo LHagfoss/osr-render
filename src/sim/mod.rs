@@ -5,6 +5,7 @@ pub mod cursor;
 pub mod difficulty;
 mod hiterror;
 mod hud;
+pub mod intro;
 pub mod judge;
 pub mod keys;
 mod objects;
@@ -165,6 +166,8 @@ pub struct Look {
     pub keys: bool,
     /// Hit error bar with UR.
     pub hit_error: bool,
+    /// Length of the map-stats intro before gameplay (real ms); 0 = none.
+    pub intro_ms: f64,
     /// Length of the result screen (real ms); 0 = none.
     pub result_ms: f64,
     pub cursor_size: f32,
@@ -184,6 +187,7 @@ impl Default for Look {
             score: true,
             keys: true,
             hit_error: true,
+            intro_ms: 0.0,
             result_ms: 0.0,
             cursor_size: 1.0,
             beatmap_colors: false,
@@ -332,14 +336,14 @@ impl Scene {
 
     /// First and last moments worth rendering (map time).
     pub fn time_range(&self) -> (f64, f64) {
-        let first = self.map.objects.first().map_or(0.0, |o| o.t) - self.preempt - 1000.0;
+        let start = self.intro_start().unwrap_or_else(|| self.gameplay_start());
         let last_obj = self.map.objects.iter().map(|o| o.end_t).fold(0.0, f64::max);
         let last_frame = self.frames.last().map_or(0.0, |f| f.t);
         let mut end = last_obj.max(last_frame) + 1000.0;
-        if let (Some(start), true) = (self.result_start(), self.look.result_ms > 0.0) {
-            end = start + self.look.result_ms * self.mods.clock_rate;
+        if let (Some(rstart), true) = (self.result_start(), self.look.result_ms > 0.0) {
+            end = rstart + self.look.result_ms * self.mods.clock_rate;
         }
-        (first.max(0.0), end)
+        (start, end)
     }
 
     fn px(&self, p: Vec2) -> [f32; 2] {
@@ -414,10 +418,22 @@ impl Scene {
         let mut dl = DrawList::default();
         let mut from = 0;
         if self.has_background {
-            let b = 1.0 - self.background_dim;
-            let off = self.parallax_offset(t);
+            let (b, off, zoom) = if let Some(ib) = self.intro_bg(t) {
+                let p = self.parallax_offset(t);
+                (
+                    ib.brightness,
+                    [p[0] * ib.parallax_mix, p[1] * ib.parallax_mix],
+                    ib.zoom,
+                )
+            } else {
+                (
+                    1.0 - self.background_dim,
+                    self.parallax_offset(t),
+                    1.0 + self.parallax,
+                )
+            };
             let mut bg = Sprite::circle(kind::BACKGROUND, [0.0, 0.0], 0.0, [b, b, b, 1.0])
-                .with_params([off[0], off[1], 1.0 + self.parallax, 0.0]);
+                .with_params([off[0], off[1], zoom, 0.0]);
             bg.half = [1.0e5, 1.0e5];
             dl.sprites.push(bg);
         }
@@ -425,12 +441,13 @@ impl Scene {
         for i in (0..self.map.objects.len()).rev() {
             self.draw_object(&mut dl, &mut from, i, t);
         }
-        // The HUD fades out as the result screen comes in.
+        // The HUD fades in as the intro ends and fades out as the result screen comes in.
         let into_result = match (self.look.result_ms > 0.0, self.result_elapsed(t)) {
             (true, Some(r)) => r,
             _ => f64::MIN,
         };
-        let hud_alpha = 1.0 - (into_result / 350.0).clamp(0.0, 1.0) as f32;
+        let result_hud = 1.0 - (into_result / 350.0).clamp(0.0, 1.0) as f32;
+        let hud_alpha = self.intro_hud_alpha(hud_t) * result_hud;
         self.draw_judgements(&mut dl.sprites, t);
         self.draw_hit_error(&mut dl.sprites, t, hud_alpha);
         self.draw_keys(&mut dl.sprites, hud_t, hud_alpha);
@@ -438,6 +455,7 @@ impl Scene {
         if hud_alpha > 0.0 {
             self.draw_cursor(&mut dl.sprites, t);
         }
+        self.draw_intro(&mut dl.sprites, t);
         if into_result >= 0.0 {
             self.draw_result(&mut dl.sprites, t);
         }

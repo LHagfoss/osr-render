@@ -126,7 +126,7 @@ pub struct RenderArgs {
     /// Sub-frames blended per frame (1 = no motion blur).
     #[arg(long)]
     pub blur_samples: Option<u32>,
-    /// Render one frame to a PNG in debug/ and exit: map time in ms, "mid", or "obj:<index>".
+    /// Render one frame to a PNG in debug/ and exit: map time in ms, "mid", "obj:<index>", "intro:<ms>" or "result:<ms>".
     #[arg(long)]
     pub debug_frame: Option<String>,
     /// Visual only: draw objects as if Hidden were off (fades and approach circles).
@@ -153,6 +153,12 @@ pub struct RenderArgs {
     /// Size of the 300/100/50/miss popups (1 = osu! size).
     #[arg(long)]
     pub judgement_size: Option<f32>,
+    /// Skip the animated map-stats intro before gameplay.
+    #[arg(long)]
+    pub no_intro: bool,
+    /// Length of the map-stats intro before gameplay in seconds (default 5).
+    #[arg(long)]
+    pub intro_seconds: Option<f32>,
     /// Skip the result screen at the end.
     #[arg(long)]
     pub no_result: bool,
@@ -582,12 +588,16 @@ fn doctor(json: bool) -> Result<()> {
     let ffmpeg = std::process::Command::new("ffmpeg")
         .args(["-hide_banner", "-encoders"])
         .output();
-    let (ffmpeg_ok, vt) = match &ffmpeg {
-        Ok(o) => (
-            true,
-            String::from_utf8_lossy(&o.stdout).contains("h264_videotoolbox"),
-        ),
-        Err(_) => (false, false),
+    let (ffmpeg_ok, vt, x264) = match &ffmpeg {
+        Ok(o) if o.status.success() => {
+            let encoders = String::from_utf8_lossy(&o.stdout);
+            (
+                true,
+                encoders.contains("h264_videotoolbox"),
+                encoders.split_whitespace().any(|word| word == "libx264"),
+            )
+        }
+        _ => (false, false, false),
     };
     let gpu = render::Renderer::new(render::Options {
         width: 64,
@@ -599,7 +609,7 @@ fn doctor(json: bool) -> Result<()> {
     })
     .map(|r| r.adapter_info);
     let value = json!({
-        "ok": ffmpeg_ok && vt && gpu.is_ok(),
+        "ok": (vt || x264) && gpu.is_ok(),
         "ffmpeg": ffmpeg_ok,
         "h264_videotoolbox": vt,
         "gpu": gpu.as_ref().map_err(|e| e.to_string()),
@@ -616,8 +626,10 @@ fn doctor(json: bool) -> Result<()> {
         if ffmpeg_ok { "ok" } else { "MISSING" },
         if vt {
             "ok"
-        } else {
+        } else if x264 {
             "missing (will fall back to libx264)"
+        } else {
+            "missing (libx264 also missing)"
         },
         gpu.as_deref().unwrap_or("FAILED"),
         config::home().display()

@@ -49,6 +49,9 @@ pub struct HudCfg {
     pub keys: Option<bool>,
     /// Hit error bar with unstable rate.
     pub hit_error: Option<bool>,
+    /// Animated map-stats intro before gameplay.
+    pub intro_screen: Option<bool>,
+    pub intro_seconds: Option<f32>,
     /// Animated result screen after the replay.
     pub result_screen: Option<bool>,
     pub result_seconds: Option<f32>,
@@ -117,6 +120,8 @@ impl Preset {
             score,
             keys,
             hit_error,
+            intro_screen,
+            intro_seconds,
             result_screen,
             result_seconds
         );
@@ -167,6 +172,8 @@ pub fn builtin_default() -> Preset {
             score: Some(true),
             keys: Some(true),
             hit_error: Some(true),
+            intro_screen: Some(true),
+            intro_seconds: Some(5.0),
             result_screen: Some(true),
             result_seconds: Some(7.0),
         },
