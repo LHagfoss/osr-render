@@ -93,8 +93,7 @@ impl Scene {
         let w = Windows::new(self.map.od);
         let half_w = 150.0 * ui;
         let per_ms = half_w / (w.meh / rate) as f32;
-        let cx = self.width / 2.0;
-        let cy = self.height - 26.0 * ui;
+        let [cx, cy] = self.layout.hit_error;
         let a = |x: f32| x * alpha;
         for (win, h) in [(w.meh, Hit::Meh), (w.ok, Hit::Ok), (w.great, Hit::Great)] {
             let c = hit_color(h);

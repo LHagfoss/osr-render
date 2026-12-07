@@ -48,6 +48,39 @@ osr-render --json batch ~/Downloads/a.osr ~/Downloads/b.osr       # several, one
 - Long renders: run them in the background and wait for the final JSON line.
   Do not poll with sleep.
 
+## Make a TikTok short
+
+```bash
+osr-render --json short ~/Downloads/<replay>.osr      # tiktok preset, full map
+```
+
+- Writes the folder `out/shorts/<score_id>/` (no online ID: the replay file
+  name): `video.mp4` (1080×1920), `video.json` (sidecar), `cover.jpg` (a
+  frame of the result screen), `caption.txt` and `post.json`
+  (`"status": "ready"`, caption, hashtags, links, duration, a music note).
+  `-o <folder>` sets the folder. Every render flag works (`--preset`,
+  `--skin`, ...); `--around-miss` and `--debug-frame` are refused (exit 1).
+- The video opens with a 1 s hook: the finished result screen, frozen and
+  silent, then the play (`--hook <s>` changes it, `--hook 0` turns it off).
+- A video longer than 600 s (TikTok's limit for now; `--max-seconds <s>`
+  sets another) is cut to its best stretch: the steepest pp climb, the
+  finish (and result screen) preferred, 1.5 s lead-in, no intro. `post.json`
+  and the result have `highlight` (`start_ms`, `end_ms`, `finish`) or null.
+  The cover is the hook frame.
+- Face cam: `--facecam <video>` puts the recording in a 4:3 box (top-left
+  on 9:16, beside the map info; left of the playfield on 16:9), hidden
+  during the hook. It syncs by finding the song in the cam's audio, so the
+  recording needs the game sound (desktop capture or speakers the mic
+  hears). No match (exit 1) → ask the user, or pass `--facecam-offset <s>`
+  (seconds into the cam where the song starts). The result and `post.json`
+  have `facecam` (`offset_s`, `confidence`, `source`, `rect`); reuse
+  `offset_s` for another render of the same recording.
+- It never posts anything. Show the user the cover and caption and let them
+  decide. A folder whose `post.json` says `"status": "posted"` is never
+  overwritten (error).
+- Music: say which song it is and that TikTok may mute copyrighted audio;
+  the user decides per map (e.g. `--no-audio` and pick a sound in the app).
+
 ### How the preset is chosen
 
 1. `--preset <name>` if given.
@@ -56,12 +89,12 @@ osr-render --json batch ~/Downloads/a.osr ~/Downloads/b.osr       # several, one
 3. Otherwise `default_preset` (currently `nomod`).
 
 The user's presets: `nomod` (Aristia skin) and `dt` (Rafis HDDT skin). Built-in
-tiers: `preview` (720p30, no blur, fast), `default` (1080p60, 8x blur, no skin)
-and `final` (16x blur, 40 Mbit/s).
+tiers: `preview` (720p30, no blur, fast), `default` (1080p60, 8x blur, no skin),
+`final` (16x blur, 40 Mbit/s) and `tiktok` (1080×1920, 9:16 phone layout).
 
 ### Flags that override the preset for one run
 
-`--skin <name|path|none>`, `--width`, `--height`, `--fps`, `--blur-samples N`,
+`--skin <name|path|none>`, `--aspect 16:9|9:16`, `--width`, `--height`, `--fps`, `--blur-samples N`,
 `--bitrate 20M`, `--background-dim 0..1`, `--background-blur <px>` (0 = sharp),
 `--parallax <0..0.2>` (0 = off), `--judgement-size <x>`, `--no-intro` (skip the
 map-stats intro), `--intro-seconds <s>` (default 5), `--no-result` (skip the
@@ -69,9 +102,24 @@ result screen), `--no-background`, `--no-audio`
 (no music), `--no-hitsounds`, `--music-volume 0..1`, `--hitsound-volume 0..1`,
 `--audio-offset <ms>` (positive = music later), `--no-hud` (also no keys,
 hit error bar or result screen), `--start/--end <map ms>` (clip),
-`--around-miss [s]`, `--no-sidecar`, `--no-thumbnail`,
+`--around-miss [s]`, `--max-seconds <s>` (cut a longer video to its best
+stretch, see the short section; not with `--start/--end/--around-miss`),
+`--hook <s>` (open with the frozen result screen), `--facecam <video>` and
+`--facecam-offset <s>` (see the short section), `--no-sidecar`, `--no-thumbnail`,
 `--debug-frame <ms|mid|obj:N|intro:MS|result:MS>` (one PNG into `debug/` instead of a
-video; `intro:2500` = 2.5 s into the intro, `result:2500` = 2.5 s into the result screen), `--no-hd-fade`.
+video; `intro:2500` = 2.5 s into the intro, `result:2500` = 2.5 s into the result screen),
+`--safe-zones` (with `--debug-frame` on a 9:16 video: tints the areas TikTok's
+UI covers red, to check nothing important sits there), `--no-hd-fade`.
+
+For TikTok / shorts use `--preset tiktok` (1080×1920, 60 fps, 9:16 phone
+layout: playfield fitted to the width, map title, artist, difficulty, star
+rating and mods plus score/acc/pp above it, combo,
+counts, keys, player badge and hit error below, outside darkened; the intro
+and result screen are rearranged into one column).
+`--aspect 9:16` (or `16:9`) works with any preset: it fixes the shape and the
+shorter of width/height sets the size (`--preset preview --aspect 9:16` is
+720×1280). Other ratios are an error (exit 1). Without `aspect`, width ×
+height are used as given, and a taller-than-wide size also gets the 9:16 layout.
 
 What the video shows by default: a 5 s animated map-stats intro (banner artwork,
 status, star rating, title/artist/diff/mapper, effective CS/AR/OD/HP/BPM/length,
@@ -98,7 +146,7 @@ back to the built-in `default`:
 ```toml
 description = "..."
 extends = "nomod"
-[video]  # width, height, fps, blur_samples, bitrate
+[video]  # aspect ("16:9" | "9:16"), width, height, fps, blur_samples, bitrate
 [look]   # skin, background, background_dim, background_blur, parallax, cursor_size, beatmap_colors
 [hud]    # combo, accuracy, pp, judgements, show_300, judgement_size, score, keys,
          # hit_error, intro_screen, intro_seconds, result_screen, result_seconds

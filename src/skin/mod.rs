@@ -218,7 +218,10 @@ impl Skin {
                     Some((img, s))
                 })
             });
-            images.push(found);
+            // A blank texture (some skins ship a 1x1 transparent follow
+            // circle to hide it) counts as missing, so the fallback draws.
+            let blank = |img: &RgbaImage| img.pixels().all(|p| p.0[3] < 8);
+            images.push(found.filter(|(img, _)| slot != tex::FOLLOW || !blank(img)));
         }
         let (atlas, regions) = pack(&images)?;
         Ok(Self {

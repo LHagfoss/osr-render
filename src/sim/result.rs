@@ -133,7 +133,7 @@ impl Scene {
 
         // Each pre-drawn layer fades in while sliding up, one after another.
         // The rank letter grows in with a slight overshoot, then flashes once.
-        let lift = 28.0 * h / 720.0;
+        let lift = 28.0 * w.min(h) / 720.0;
         for c in &self.card {
             let start = match c.part {
                 Part::Badge

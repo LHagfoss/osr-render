@@ -5,7 +5,7 @@ session (see `AGENTS.md` › Session start and end).
 
 ## Status
 
-**Phase:** 2. M1–M3 done; most of M4 and M5 done (2026-12-07): skins, presets,
+**Phase:** 2. M6 (TikTok shorts, 9:16) in progress on `proto/aspect-layouts` (S1–S5b done). M1–M3 done; most of M4 and M5 done (2026-12-07): skins, presets,
 batch, judging, HUD (combo/accuracy/pp), judgement popups, hitsounds, slider
 ticks, agent skill. Advanced HUD (2026-12-07): lazer score, rolling numbers,
 key overlay, hit error bar + UR, animated result screen, background blur +
@@ -59,6 +59,66 @@ all clean.
 
 Live rank icon verified with `cargo run --release -- render assets/test/solo-replay-osu_2327792_4190625453.osr --preset default --skin aristia --debug-frame 30000 --output debug/live-rank-icon.png`. Inspected the S icon beside 98.56% accuracy. Formatting and Clippy pass, with 54 tests passed and one ignored.
 
+## Shorts (M6, in progress)
+
+- 9:16 layout works for gameplay: playfield fitted to the width, map title
+  block and score/acc/pp in the top band, hit error, combo, 300/100/50/miss
+  and keys below, bands outside the playfield darkened (60%, soft edge).
+  Proof: `OSR_RENDER_HOME=<repo> target/release/osr-render --json render
+  assets/test/solo-replay-osu_2327792_4190625453.osr --preset default --skin
+  aristia --width 1080 --height 1920 --debug-frame 30000 --output
+  debug/ratio/vertical-dim.png` (inspected). The same frame at 1920×1080 is
+  pixel-identical to the build before the change.
+- `--preset tiktok` and `--aspect 16:9|9:16` work. Proof (release build,
+  `OSR_RENDER_HOME=<repo>`): `--preset tiktok --start 28000 --end 32000`
+  wrote `debug/ratio/tiktok-clip.mp4`, ffprobe: h264 1080×1920 + AAC
+  (2.67 s: the replay is DT); `--preset preview --aspect 9:16` gives
+  720×1280; `--aspect 4:3` exits 1 with the supported list.
+- 9:16 intro, result screen and player badge work (S2): `src/thumbnail/card.rs`
+  › `portrait_pos`. Full proof render: `--preset tiktok --skin aristia
+  --no-sidecar --no-thumbnail -o debug/ratio/tiktok-full.mp4` on the
+  Shuriken School test replay: 2,510 frames, 4.07x realtime, ffprobe h264
+  1080×1920 + AAC 41.8 s; frames at 2 s (intro), 33 s (gameplay) and 40 s
+  (result) inspected. 16:9 intro/result frames are pixel-identical to the
+  build before.
+- S3: the top band shows title, artist, `[diff]  7.91*  +DTHD` and mapper,
+  each cut with "..." before the score column (`text::fit`); counts, keys
+  and the intro end left of TikTok's button column. `--safe-zones` with
+  `--debug-frame` tints TikTok's covered areas. Proof: `--preset tiktok
+  --skin aristia --safe-zones --debug-frame mid|intro:3000|result:5000` on
+  the Say Goodbye test replay (`debug/ratio/s3-*.png`, inspected: no text
+  in a red area). 16:9 gameplay, intro and result frames still
+  pixel-identical to the build before M6.
+- S5 `short` works: `osr-render --json short <osr> --skin aristia -o
+  debug/shorts-test/say-goodbye` on the Say Goodbye test replay wrote
+  video.mp4 (h264 1080×1920 + AAC, 56.9 s, 4.05x realtime), video.json,
+  cover.jpg (1080×1920, result screen, inspected), caption.txt and post.json.
+  A folder with `"status": "posted"` is refused before rendering;
+  `--around-miss`/`--debug-frame` exit 1.
+- S5b highlights and hook work: `osr-render --json short <osr>
+  --max-seconds 30 -o debug/shorts-test/cut30` on the Say Goodbye replay
+  gave exactly 30.0 s: 1 s frozen result screen (audio -52 dB), then map
+  7.7-51.2 s (stops at the 380 pp peak, before the late misses);
+  `--max-seconds 45` → 45.0 s ending on the finish with the result screen
+  (`cut45`, frames inspected); `--max-seconds 9` exits 1. Uncut `short`
+  is 57.9 s (hook + intro + play + result). 16:9 gameplay, intro and result
+  frames pixel-identical to the S5 build.
+- S4 face cam works: `osr-render --json short <osr> --skin aristia
+  --facecam debug/facecam-test/cam-hard.mp4 -o debug/facecam-test/short`
+  (synthetic cam: test pattern, song at DT speed from 8.25 s, low-passed,
+  echoed, under pink noise) synced to offset 8.255 s (match 1.8; the right
+  song with no noise scores 1.6, a wrong song or noise 1.05, threshold
+  1.25) and rendered 57.9 s at 4.57x realtime; a clock cam shows cam time
+  28 s at video 0 with `--start 30000` (expected 28.26). Frames inspected
+  (`short-30s.png`, `slots.png`, `slot-land-small.png`). 16:9 frames without
+  a cam pixel-identical to S5.
+- Known 9:16 limits: the playfield's right edge runs under TikTok's
+  (see-through) button column; shrinking it was judged worse. on low-CS maps (big circles) a circle on the playfield's
+  bottom edge can still touch the UR label (the room left is 40 osu! px); the
+  result card's map title is cut with "..." at 830 logical px. A faint line shows at the top
+  edge of the dim fade (12 flat strips); fix with more strips or in the
+  shader if it shows in video.
+
 ## What is broken / unknown
 
 - Audio/video sync is correct by construction but still not confirmed by ear
@@ -80,7 +140,19 @@ Live rank icon verified with `cargo run --release -- render assets/test/solo-rep
 
 ## Exact next step
 
-All milestone features are in. Open polish, pick with the user:
+M6 (TikTok shorts, see `PROJECT_PLAN.md` › M6) is the active milestone.
+S1–S5b are done. Next, S6 (TikTok upload): a new `src/fetch/tiktok.rs`
+(Content Posting API, the only network code besides the osu! API) with
+OAuth through `src/config/` (token stored like `credentials.toml`, secret
+asked for, never printed), `publish tiktok <folder>` in `src/main.rs`
+uploading `video.mp4` to drafts and setting `post.json` to `"posted"`, a
+ledger in `cache/` against double posts, and `short.rs` › `MAX_SECONDS`
+from the API's `max_video_post_duration_sec`. Needs the user's TikTok
+developer app first (client key/secret).
+Before S6, a real face cam recording from the user would be worth a test:
+the sync is only proven on synthetic cams.
+
+Older optional polish:
 1. Slider-tail judging is more lenient than lazer (live score up to +1.7%):
    `src/sim/judge.rs` › `judge`, tail check.
 2. The rank letter on the result screen is a bitmap layer, so it is grown in
@@ -90,6 +162,14 @@ Check a render: `osr-render render <osr>` writes `.mp4`, `.json`, `.jpg` in
 `out/`; `--around-miss 2 -o debug/x.mp4` writes clips to `debug/`.
 
 ## Decisions log
+
+- 2026-12-07: Aspect ratios are hand-placed per ratio in `sim::layout::Layout` (not computed from one formula): portrait when height > width. Portrait scale: playfield = width / 576 (512 osu! px + circle room), HUD `ui` = width / 640, playfield centred at 45% of the height so the bottom ~20% (TikTok caption) stays free.
+- 2026-12-07: `[video] aspect` fixes the shape and takes the size from the shorter of width/height (`16:9` at 1080 → 1920×1080, `9:16` → 1080×1920; even sizes for H.264). Unset keeps width × height as given, so old presets and explicit sizes behave as before. Only ratios with a hand-made layout are accepted (`preset::ASPECTS`).
+- 2026-12-07: 9:16 cards keep the 16:9 layer bitmaps and only move them (`card::portrait_pos`): result layers drawn at width/1000 (widest layer, Row, is 900), intro at width/1200 (layers are 1112 wide). Slide-in distances use `min(w, h) / 720` so 16:9 is unchanged. Playfield centre moved to 43% of the height and stat rows start 40 osu! px below it so edge circles clear the hit error bar.
+- 2026-12-07: `short` lives in `src/short.rs` (job.rs is near the 800-line limit). Cover = the video's frame 2.5 s before the end (4.5 s into the 7 s result screen: all layers in, before the fade), grabbed by `encode::frame_at` (ffmpeg stays in `encode/`). Caption line 1 is the hook (`title [diff] +mods | acc% FC/N misses pp`), official pp preferred; a 0-miss play below map max combo shows `combo/max x` instead of FC.
+- 2026-12-07: TikTok covered areas (approximate, `layout::tiktok_covered`): top 7%, bottom 20%, right 13% from 40% to 80% of the height (`BUTTONS_X` = 0.87). HUD stats and the intro end before `BUTTONS_X`; the playfield may run under the buttons. No playfield edge line: the outside dim already shows the edge. The HUD font is ASCII only, so stars show as `7.91*` (osu! community notation) and cut text ends in "...".
+- 2026-12-07: Portrait outside-dim ends one circle radius past the playfield plus a 48·ui feather, so circles on the border stay bright; it fades with `intro_hud_alpha`.
+- 2026-12-07: TikTok Content Posting API: unaudited clients can only post privately (max 5 users / 24 h), so `publish` uploads to drafts and the user posts from the app. Highlights only cut a map when it is longer than the account's `max_video_post_duration_sec`.
 
 - Live HUD grades use the skin’s `ranking-*-small` textures to preserve the artwork and silver variants. Missing textures fall back to a colored grade letter.
 
@@ -174,6 +254,10 @@ Check a render: `osr-render render <osr>` writes `.mp4`, `.json`, `.jpg` in
   un-premultiplies after linear sampling (no dark fringes).
 - 2026-12-07: skin combo colours win over the beatmap's unless
   `look.beatmap_colors = true`.
+- 2026-12-07: Face cam slot is the top-left corner on 9:16 (from 7.5% of the height to 40 osu! px above the playfield, 4:3, ~328×246 at 1080p): the planned "empty bottom band" does not exist; below the HUD rows is TikTok's caption area. Hidden during the hook (no cam frame for the frozen result).
+- 2026-12-07: Face cam sync = onset envelopes (8 kHz mono, high-pass 1.5 kHz, rise in log energy per 10 ms), coarse search at 50 ms over all lags with at least half the song overlapping, the 12 best coarse peaks (1 s apart) refined at 10 ms; confidence = best / second refined peak. A z-score over all lags failed (5.2 on a correct match): a steady beat makes every bar-aligned lag score well. No FFT crate: brute force is ~1 s for a 70 s cam.
+- 2026-12-07: Highlights score windows by live-pp climb per ms (gradual pp rises fastest through hard sections and drops at misses; no separate strain pass needed). A finish window is shorter (the result screen shares the budget) and gets +10% of peak pp; open windows must stop at least the result screen's span before the finish, because stopping 1 s short of the end (Say Goodbye at 45 s, late misses) drops the payoff.
+- 2026-12-07: The hook is frozen frames before the range (`video::Hook`) at result start + (result − 2.5 s), and `encode::Settings::lead_s` delays the whole mixed audio with one `adelay` at the end of the graph, so music, intro audio and hitsounds stay in sync without touching their own offsets.
 - 2026-12-07: hitsound default volume 0.3, music 0.7: at 0.6 the Rafis samples
   were as loud as the music (−15 vs −14 dB mean).
 - 2026-12-07: hitsound track is a temp f32 WAV in `cache/tmp/`, deleted after

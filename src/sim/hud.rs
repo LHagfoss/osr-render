@@ -109,7 +109,6 @@ impl Scene {
             return;
         }
         let ui = self.ui;
-        let margin = 14.0 * ui;
         let rate = self.mods.clock_rate;
         // Counters ease toward new values like lazer's rolling counters.
         let tau = COUNTER_TAU_MS * rate;
@@ -132,14 +131,13 @@ impl Scene {
             self.hud_text(
                 out,
                 &format!("{}x", cur.combo),
-                [margin, self.height - margin - h * ui / 2.0],
+                self.layout.combo,
                 h * pop,
                 -1,
                 alpha,
             );
         }
-        let right = self.width - margin;
-        let mut y = margin;
+        let [right, mut y] = self.layout.stats;
         if self.look.score {
             let h = 34.0;
             let v = |i: usize| self.score.get(i).copied().unwrap_or(0) as f64;
@@ -211,6 +209,31 @@ impl Scene {
                 alpha,
             );
         }
+        // Portrait: map title block in the top band.
+        if let Some([x, mut y]) = self.layout.info {
+            let map = &self.map;
+            // Room up to the score column (widest score: 7 digits at 34 px).
+            let score_w = font::get().width("0 000 000", 34.0 * ui);
+            let max_w = self.layout.stats[0] - score_w - 24.0 * ui - x;
+            let mut diff = format!("[{}]", map.version);
+            if let Some(s) = self.stars {
+                diff.push_str(&format!("  {s:.2}*"));
+            }
+            if !self.mods.acronyms.is_empty() {
+                diff.push_str(&format!("  +{}", self.mods.acronyms));
+            }
+            let lines = [
+                (map.title.clone(), 30.0),
+                (map.artist.clone(), 17.0),
+                (diff, 19.0),
+                (format!("mapped by {}", map.creator), 14.0),
+            ];
+            for (s, h) in lines {
+                let s = text::fit(&s, h * ui, max_w);
+                self.hud_text(out, &s, [x, y + h * ui / 2.0], h, -1, alpha);
+                y += h * ui * 1.25;
+            }
+        }
         // Player avatar and name, top-left (pre-drawn into the overlay texture).
         if let Some(c) = self.card.iter().find(|c| c.part == Part::Badge) {
             out.push(super::result::overlay(c, c.center, 1.0, alpha));
@@ -225,8 +248,7 @@ impl Scene {
         let ui = self.ui;
         let f = font::get();
         let (lh, nh) = (12.0 * ui, 17.0 * ui);
-        let y = self.height - 14.0 * ui - nh / 2.0;
-        let mut x = self.width - 14.0 * ui;
+        let [mut x, y] = self.layout.counts;
         let counts = [cur.n300, cur.n100, cur.n50, cur.misses];
         for ((label, [r, g, b]), v) in JUDGEMENT_COLORS.iter().zip(counts).rev() {
             let dim = if v == 0 { 0.45 } else { 1.0 };

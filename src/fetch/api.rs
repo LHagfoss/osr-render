@@ -262,6 +262,58 @@ pub fn score(id: u64, offline: bool) -> Result<Option<Value>> {
     Ok(v)
 }
 
+/// How long a player's profile stays cached: their rank moves, but a batch of
+/// renders should not ask once per replay.
+const USER_TTL_S: u64 = 12 * 3600;
+
+/// A player's current osu! standard global rank, by user ID or (without one)
+/// username. Cached for 12 hours; `None` when unranked, unknown or offline
+/// without a cached answer.
+pub fn player_rank(user_id: Option<u64>, username: &str, offline: bool) -> Result<Option<u64>> {
+    let key = match user_id {
+        Some(id) => id.to_string(),
+        None if !username.is_empty() => format!("@{username}"),
+        None => return Ok(None),
+    };
+    let file: String = key
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    let path = api_dir().join("users").join(format!("{file}.json"));
+    let cached = read_json(&path);
+    let fresh = cached
+        .as_ref()
+        .is_some_and(|v| v["fetched_at"].as_u64().unwrap_or(0) + USER_TTL_S > now());
+    let rank = |v: &Value| v["user"]["statistics"]["global_rank"].as_u64();
+    if fresh || offline {
+        return Ok(cached.as_ref().and_then(rank));
+    }
+    let Some(creds) = config::credentials() else {
+        return Ok(cached.as_ref().and_then(rank));
+    };
+    let key: String = key
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect();
+    let Some(user) = get(&client()?, &creds, &format!("/users/{key}/osu"))? else {
+        return Ok(None);
+    };
+    // Only the fields we use; the full profile is large.
+    let v = json!({
+        "fetched_at": now(),
+        "user": { "id": user["id"], "username": user["username"],
+                  "statistics": { "global_rank": user["statistics"]["global_rank"] } },
+    });
+    write_json(&path, &v)?;
+    Ok(rank(&v))
+}
+
 /// The fields the rest of the program uses, from a score and/or beatmap answer.
 #[derive(Clone, Debug, Default, serde::Serialize)]
 pub struct Online {
@@ -284,6 +336,8 @@ pub struct Online {
     pub username: Option<String>,
     pub country: Option<String>,
     pub avatar_url: Option<String>,
+    /// The player's current global rank (filled after `from_values`).
+    pub player_rank: Option<u64>,
 }
 
 impl Online {

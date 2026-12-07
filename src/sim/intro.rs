@@ -128,8 +128,8 @@ impl Scene {
             out.push(shape(full, full, 0.0, 0.0, [0.0, 0.0, 0.0, scrim]));
         }
 
-        let lift = 26.0 * h / 720.0;
-        let drift_out = 20.0 * h / 720.0;
+        let lift = 26.0 * w.min(h) / 720.0;
+        let drift_out = 20.0 * w.min(h) / 720.0;
         for c in &self.card {
             let (in_start, in_dur, out_delay, scale_in) = match c.part {
                 Part::IntroBanner => (120.0, 680.0, 0.0, true),

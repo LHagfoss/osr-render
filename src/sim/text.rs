@@ -46,6 +46,25 @@ fn left_edge(text: &str, x: f32, s: &Style) -> f32 {
     }
 }
 
+/// `text` cut with "..." so it is at most `max` px wide at height `h`.
+pub fn fit(text: &str, h: f32, max: f32) -> String {
+    let f = font::get();
+    if f.width(text, h) <= max {
+        return text.to_string();
+    }
+    let room = max - f.width("...", h);
+    let mut w = 0.0;
+    let mut out = String::new();
+    for ch in text.chars() {
+        w += f.advance(ch, h);
+        if w > room {
+            break;
+        }
+        out.push(ch);
+    }
+    format!("{}...", out.trim_end())
+}
+
 /// Static text.
 pub fn push(out: &mut Vec<Sprite>, text: &str, [x, y]: [f32; 2], s: Style) {
     let f = font::get();
