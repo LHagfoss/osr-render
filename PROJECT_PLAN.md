@@ -221,10 +221,11 @@ movement.
 - [x] Skin elements as textured sprites (hitcircle, overlay, approachcircle,
       cursor, cursortrail, sliderb, reversearrow, default-0..9).
 - [x] `skin add/list` (import `.osk`).
-- [ ] osu! API v2 auth, checksum lookup, score info; `auth set`,
-      `--offline`.
-- [ ] Output name template, sidecar JSON. (Batch rendering done: `batch`.)
-- [x] `skill/SKILL.md`. [ ] Symlink into `~/.agents/skills/osr-render` (ask first).
+- [x] osu! API v2 auth, checksum lookup, score info; `auth status`,
+      `--offline`. (Credentials via `credentials.env`, no `auth set`.)
+- [x] Sidecar JSON (`<name>.json`). (Batch rendering done: `batch`; name
+      template not needed so far.)
+- [x] `skill/SKILL.md`. Symlink: not wanted (agents use it inside this repo).
 
 **Verify:** a fresh RustCode thread told only "render
 ~/Downloads/<replay>.osr with the preview preset" finds the skill and
@@ -235,9 +236,10 @@ produces the video in `out/` without help.
       Bravely You is one 300/100 off on a 1 ms window edge).
 - [x] HUD: combo, live accuracy, live pp (rosu-pp); 300/100/50/miss popups.
 - [x] Hit sounds mixed into the audio track.
-- [ ] Clips: `--start/--end`, `--around-miss` (N seconds around each
-      miss, or the first one).
-- [ ] Thumbnail PNG (by default, a frame at the highest combo).
+- [x] Clips: `--start/--end`, `--around-miss [s]` (one clip per miss/combo
+      break, nearby merged).
+- [x] Thumbnail: `<name>.jpg` 1280×720 drawn on the CPU (background, avatar,
+      map, mods, acc, misses, rank, official pp) instead of a video frame.
 
 **Verify:** judged counts equal the replay header for all test replays;
 hit sounds line up with clicks; a 20 s clip renders with correct audio.

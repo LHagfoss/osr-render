@@ -40,11 +40,15 @@ osr-render render ~/Downloads/replay.osr
 # Pick a preset or skin, write somewhere else
 osr-render render replay.osr --preset dt --skin aristia -o clip.mp4
 
+# One short clip per miss (2 s before and after each)
+osr-render render replay.osr --around-miss 2
+
 # Several replays in a row
 osr-render batch a.osr b.osr c.osr
 
-# Replay info and our own judging
+# Replay info, osu! API data and our own judging
 osr-render inspect replay.osr
+osr-render auth status
 
 # Skins and presets
 osr-render skin add Aristia.osk --name aristia
@@ -56,7 +60,10 @@ osr-render preset show default
 osr-render render replay.osr --debug-frame mid
 ```
 
-Videos go to `out/<player> - <artist> - <title> [<diff>] +<mods>.mp4`.
+Videos go to `out/<player> - <artist> - <title> [<diff>] +<mods>.mp4`, with a
+`.json` (play details, miss times, links) and a `.jpg` thumbnail next to them.
+
+![Thumbnail](docs/thumbnail.jpg)
 
 Every command takes `--json` for machine-readable output; `render` streams
 progress lines. Useful render flags:
@@ -69,9 +76,28 @@ progress lines. Useful render flags:
 | `--no-hud` / `--no-result` | Hide the HUD / skip the result screen |
 | `--blur-samples <n>` | Motion blur sub-frames (1 = off) |
 | `--start <ms>` / `--end <ms>` | Render part of the map |
+| `--around-miss [s]` | One clip per miss instead of the whole replay |
+| `--no-sidecar` / `--no-thumbnail` | Skip the `.json` / `.jpg` |
 | `--width` `--height` `--fps` `--bitrate` | Output format |
 
 Run `osr-render render --help` for the full list.
+
+## osu! API (optional)
+
+Without a key, maps are found through public mirrors or the ID in a lazer
+replay filename. With a key, any replay is matched by its beatmap hash, and
+renders also get pp, rank, mapper, stars, avatar and cover.
+
+1. Create an OAuth app at [osu! settings → OAuth](https://osu.ppy.sh/home/account/edit#oauth)
+   (callback URL `http://localhost`).
+2. Put its ID and secret in `credentials.env` (repo root or `~/.config/osr-render/`, git-ignored):
+
+   ```
+   OSU_CLIENT_ID=12345
+   OSU_CLIENT_SECRET=...
+   ```
+
+3. `osr-render auth status`
 
 ## Config
 

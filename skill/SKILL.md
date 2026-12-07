@@ -25,12 +25,25 @@ osr-render --json batch ~/Downloads/a.osr ~/Downloads/b.osr       # several, one
 
 - Output: `out/<player> - <artist> - <title> [<diff>] +<mods>.mp4` in the repo.
   `-o <path>` overrides it. The result's `output` field holds the path.
-- The replay filename must contain the beatmap ID (`..._osu_<id>_...`, as
-  osu! names them), or pass `--beatmap <file.osu>`. Maps, songs and
-  backgrounds are downloaded once into `cache/`.
+- The beatmap is found by the replay's beatmap hash (osu! API, else public
+  mirrors), so any replay filename works. Fallbacks: the ID in a lazer filename
+  (`..._osu_<id>_...`), then `--beatmap <file.osu>`. Maps, songs, backgrounds
+  and API answers are cached once in `cache/`.
+- The result's `online` field has the osu! API data (needs credentials):
+  `pp`, `rank`, `global_rank`, `stars`, `status`, `mapper`, `cover_url`,
+  `avatar_url`, `country`, `ended_at`, `score_url`, `beatmap_url`.
 - The result also includes `score` (300/100/50/miss, max combo, accuracy, pp),
   `hitsounds` (sounds placed, missing samples), `preset`, `skin`, `fps` and
   `realtime`.
+- Next to each video: `<name>.json` (sidecar: map, player, play with official
+  and computed pp, miss times in `video_s`, links, render stats) and
+  `<name>.jpg` (1280×720 thumbnail: background, avatar, title, mods, acc,
+  misses, rank, pp). The result has `sidecar` and `thumbnail` paths.
+  `--no-sidecar` / `--no-thumbnail` turn them off.
+- `--around-miss [SECONDS]` (default 3): instead of the whole replay, one clip
+  per miss or combo break, SECONDS before and after, nearby ones merged:
+  `<name> - miss N.mp4` plus `<name> - misses.json/.jpg`. The result's
+  `clips` lists them (`output` is null); no misses → `clips: []`.
 - Long renders: run them in the background and wait for the final JSON line.
   Do not poll with sleep.
 
@@ -54,6 +67,7 @@ result screen), `--no-background`, `--no-audio`
 (no music), `--no-hitsounds`, `--music-volume 0..1`, `--hitsound-volume 0..1`,
 `--audio-offset <ms>` (positive = music later), `--no-hud` (also no keys,
 hit error bar or result screen), `--start/--end <map ms>` (clip),
+`--around-miss [s]`, `--no-sidecar`, `--no-thumbnail`,
 `--debug-frame <ms|mid|obj:N|result:MS>` (one PNG into `debug/` instead of a
 video; `result:2500` = 2.5 s into the result screen), `--no-hd-fade`.
 
@@ -100,10 +114,17 @@ osr-render --json skin add ~/Downloads/<skin>.osk --name <short-name>
 
 ## Other commands
 
-- `osr-render --json inspect <osr>`: player, mods, map, header counts, and a
-  `simulated` block (our own judging, accuracy and pp).
+- `osr-render --json inspect <osr>`: player, mods, map (`found_by`: api,
+  mirror, cache, score, filename or flag), header counts, `online` (API data)
+  and a `simulated` block (our own judging, accuracy and pp).
+- `osr-render --json auth status`: whether osu! API credentials are set and
+  valid (`credentials_set`, `valid`). Credentials are `OSU_CLIENT_ID` and
+  `OSU_CLIENT_SECRET` in the environment or in `credentials.env` (config dir
+  or repo root). Never read or print that file; if credentials are missing,
+  ask the user for them through a secret prompt, not chat.
 - `osr-render --json fetch <osr>`: download the map only.
-- `osr-render --json doctor`: checks ffmpeg, the encoder and the GPU, and
+- `osr-render --json doctor`: checks ffmpeg, the encoder, the GPU and the
+  osu! API credentials, and
   prints the out/debug/skins/config folders.
 
 ## Rules

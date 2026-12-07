@@ -9,8 +9,9 @@ session (see `AGENTS.md` › Session start and end).
 batch, judging, HUD (combo/accuracy/pp), judgement popups, hitsounds, slider
 ticks, agent skill. Advanced HUD (2026-12-07): lazer score, rolling numbers,
 key overlay, hit error bar + UR, animated result screen, background blur +
-parallax. Left: osu! API auth, sidecar JSON, clips around misses,
-thumbnails, skill symlink.
+parallax. osu! API (2026-12-07): beatmap lookup by hash, score info,
+`auth status`. Sidecar JSON, thumbnails and `--around-miss` clips
+(2026-12-07). M1–M5 feature work is done.
 
 ## What works
 
@@ -77,14 +78,19 @@ all clean.
 
 ## Exact next step
 
-M4 leftovers: `src/fetch/api.rs` with osu! API v2 client credentials (ask the
-user to create an OAuth app; store via RustCode `request_secret` into
-`~/.config/osr-render/credentials.toml`), checksum lookup so replays without
-an ID in the filename work. Then M5: `--around-miss` clips in `src/job.rs`
-and a thumbnail PNG at the highest combo. Ask before symlinking
-`skill/` into `~/.agents/skills/osr-render`.
+All milestone features are in. Open polish, pick with the user:
+1. Slider-tail judging is more lenient than lazer (live score up to +1.7%):
+   `src/sim/judge.rs` › `judge`, tail check.
+2. Thumbnails can't draw CJK titles (Arial has no CJK glyphs): add a fallback
+   font in `src/font.rs` (e.g. Hiragino) used by `src/thumbnail.rs` › `text`.
+Check a render: `osr-render render <osr>` writes `.mp4`, `.json`, `.jpg` in
+`out/`; `--around-miss 2 -o debug/x.mp4` writes clips to `debug/`.
 
 ## Decisions log
+
+- 2026-12-07: Thumbnail is drawn on the CPU (fontdue + `image`), not a video frame: a frame needs the GPU and the HUD-free gameplay frame says little. It shows osu!'s official pp when the API has it (rosu-pp today gives e.g. 375 vs 393 for Override). Sidecar/thumbnail names are `<video stem>.json/.jpg` built by string, not `with_extension` (titles like "Sped Up Ver.)" contain dots). Cached avatars have no extension, so decode with `ImageReader::with_guessed_format`. Miss clips = `Judgements::miss_times` (object misses + combo drops), ±N real seconds (×clock rate in map time), merged, clamped before the result screen.
+
+- 2026-12-07: osu! API: client credentials grant (scope public), token cached in `cache/api/token.json` until expiry. Credentials live in git-ignored `credentials.env` (repo root, because RustCode `request_secret` only writes inside the workspace; `~/.config/osr-render/credentials.env` also read) or env vars. Beatmap lookup order: `--beatmap` → `cache/api/beatmaps/<md5>.json` → `/beatmaps/lookup?checksum=` → mirrors `osu.direct|catboy.best /api/v2/md5/<md5>` (no key; catboy needs a User-Agent) → the score's beatmap → filename ID. Score from lazer `online_id` (else filename) via `/scores/<id>` with `x-api-version: 20240529`; it already embeds `user`, `beatmap` and `beatmapset`, so one request gives everything. Lookup failures only warn.
 
 - 2026-12-07: Live score = lazer ScoreProcessor: (500k·acc·comboProgress + 500k·acc⁵·accProgress)·mods, comboProgress = Σ base(max)·√combo / perfect-play sum. Mod multipliers: scores set before 2026-05-28 use OsuScoreMultiplierCalculatorV1 (HD 1.06, DT 1.10), later ones V2 (HD 1.04, DT 1.23). The header's `total_score_without_mods` ratio is NOT the play's multiplier (it gives V2 even for old scores). Shuriken School matches the header exactly; others are within +1.7% (our slider-tail judging is more lenient than lazer: e.g. Say Goodbye lazer has 2 tail misses we don't).
 - 2026-12-07: Result screen shows the header's official numbers (score, counts, combo, rank) and lazer accuracy from `lazer_score_info.statistics`; pp via `rosu_pp::Performance` with those counts. The live HUD uses our simulation, so its last value can differ slightly.
