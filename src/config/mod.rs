@@ -1,4 +1,4 @@
-//! Paths, presets and (later) credentials. The only code that touches
+//! Paths, presets and credentials. The only code that touches
 //! `~/.config/osr-render/`.
 
 pub mod preset;
@@ -37,4 +37,66 @@ pub fn config_dir() -> PathBuf {
         .map(PathBuf::from)
         .or_else(|| dirs::home_dir().map(|h| h.join(".config").join("osr-render")))
         .unwrap_or_else(|| PathBuf::from(".osr-render"))
+}
+
+/// osu! OAuth app (client credentials grant).
+#[derive(Clone)]
+pub struct Credentials {
+    pub client_id: String,
+    pub client_secret: String,
+}
+
+/// Where credentials are read from, in order: `credentials.env` in the config
+/// dir, then in the repo root (both `KEY=VALUE` lines).
+pub fn credential_files() -> [PathBuf; 2] {
+    [
+        config_dir().join("credentials.env"),
+        home().join("credentials.env"),
+    ]
+}
+
+/// `OSU_CLIENT_ID` / `OSU_CLIENT_SECRET` from the environment, else the first
+/// credentials file that has both. Never log the result.
+pub fn credentials() -> Option<Credentials> {
+    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+    if let (Some(client_id), Some(client_secret)) = (env("OSU_CLIENT_ID"), env("OSU_CLIENT_SECRET"))
+    {
+        return Some(Credentials {
+            client_id,
+            client_secret,
+        });
+    }
+    credential_files().iter().find_map(|p| {
+        let text = std::fs::read_to_string(p).ok()?;
+        parse_env(&text)
+    })
+}
+
+fn parse_env(text: &str) -> Option<Credentials> {
+    let get = |key: &str| {
+        text.lines().find_map(|l| {
+            let l = l.trim().trim_start_matches("export ");
+            let (k, v) = l.split_once('=')?;
+            (k.trim() == key)
+                .then(|| v.trim().trim_matches(|c| c == '"' || c == '\'').to_string())
+                .filter(|v| !v.is_empty())
+        })
+    };
+    Some(Credentials {
+        client_id: get("OSU_CLIENT_ID")?,
+        client_secret: get("OSU_CLIENT_SECRET")?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_dotenv_credentials() {
+        let c = parse_env("# osu\nOSU_CLIENT_ID=123\nexport OSU_CLIENT_SECRET=\"abc\"\n").unwrap();
+        assert_eq!(c.client_id, "123");
+        assert_eq!(c.client_secret, "abc");
+        assert!(parse_env("OSU_CLIENT_ID=1\n").is_none());
+    }
 }

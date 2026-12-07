@@ -27,6 +27,8 @@ pub struct Replay {
     pub score_without_mods: Option<u32>,
     /// Lazer: judgement statistics and their maxima, as stored (JSON).
     pub lazer_statistics: Option<serde_json::Value>,
+    /// Online score ID (lazer `online_id`, else the legacy replay ID); `None` if offline.
+    pub online_id: Option<u64>,
     pub max_combo: u16,
     pub perfect: bool,
     pub n300: u16,
@@ -72,6 +74,13 @@ impl Replay {
                     "maximum": i.maximum_statistics,
                 })
             }),
+            online_id: r
+                .lazer_score_info
+                .as_ref()
+                .map_or(r.replay_id, |i| i.online_id)
+                .try_into()
+                .ok()
+                .filter(|&id: &u64| id > 0),
             max_combo: r.max_combo,
             perfect: r.perfect,
             n300: r.count_300,

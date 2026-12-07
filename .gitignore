@@ -9,3 +9,5 @@ assets/test/*
 /cache/
 /skins/
 .DS_Store
+credentials.env
+.env

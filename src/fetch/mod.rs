@@ -1,5 +1,7 @@
 //! The only module that touches the network. Every download is cached under `cache/`.
 
+pub mod api;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -18,6 +20,13 @@ pub fn beatmap_id_from_filename(path: &Path) -> Option<u32> {
     let stem = path.file_stem()?.to_str()?;
     let rest = stem.split("osu_").nth(1)?;
     rest.split('_').next()?.parse().ok()
+}
+
+/// Score ID from a lazer export name (the number after the beatmap ID).
+pub fn score_id_from_filename(path: &Path) -> Option<u64> {
+    let stem = path.file_stem()?.to_str()?;
+    let rest = stem.split("osu_").nth(1)?;
+    rest.split('_').nth(1)?.parse().ok()
 }
 
 fn client() -> Result<reqwest::blocking::Client> {
@@ -147,4 +156,42 @@ pub fn find_in_set(dir: &Path, name: &str) -> Option<PathBuf> {
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| n.to_lowercase() == want)
         })
+}
+
+/// Download (or reuse) an image such as a cover or avatar into `cache/img/`.
+pub fn image(url: &str, offline: bool) -> Result<PathBuf> {
+    let dir = crate::config::cache_dir().join("img");
+    let path = dir.join(md5_hex(url.as_bytes()));
+    if path.exists() {
+        return Ok(path);
+    }
+    if offline {
+        bail!("{url} is not cached and --offline is set");
+    }
+    let resp = client()?
+        .get(url)
+        .send()
+        .with_context(|| format!("GET {url}"))?;
+    if !resp.status().is_success() {
+        bail!("GET {url} returned {}", resp.status());
+    }
+    let bytes = resp.bytes()?;
+    std::fs::create_dir_all(&dir)?;
+    let tmp = path.with_extension("part");
+    std::fs::write(&tmp, &bytes)?;
+    std::fs::rename(&tmp, &path)?;
+    Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_from_lazer_filename() {
+        let p = Path::new("solo-replay-osu_749274_4130219782.osr");
+        assert_eq!(beatmap_id_from_filename(p), Some(749274));
+        assert_eq!(score_id_from_filename(p), Some(4130219782));
+        assert_eq!(score_id_from_filename(Path::new("Player - song.osr")), None);
+    }
 }
