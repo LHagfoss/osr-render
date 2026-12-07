@@ -227,6 +227,8 @@ pub struct Scene {
     hit_errors: hiterror::HitErrors,
     /// Shown after the replay when set (and `look.result_ms` > 0).
     pub result: Option<result::Summary>,
+    /// Star rating with mods (shown in the portrait top band).
+    pub stars: Option<f64>,
     /// Pre-drawn result card layers (empty = no card).
     pub card: Vec<result::CardPart>,
     /// Lazer scoring (accuracy includes slider ticks and tails).
@@ -296,6 +298,7 @@ impl Scene {
             keys: keys::Keys::default(),
             hit_errors: hiterror::HitErrors::default(),
             result: None,
+            stars: None,
             card: Vec::new(),
             lazer,
             skin: None,

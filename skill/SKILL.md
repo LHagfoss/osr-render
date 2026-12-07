@@ -71,10 +71,13 @@ result screen), `--no-background`, `--no-audio`
 hit error bar or result screen), `--start/--end <map ms>` (clip),
 `--around-miss [s]`, `--no-sidecar`, `--no-thumbnail`,
 `--debug-frame <ms|mid|obj:N|intro:MS|result:MS>` (one PNG into `debug/` instead of a
-video; `intro:2500` = 2.5 s into the intro, `result:2500` = 2.5 s into the result screen), `--no-hd-fade`.
+video; `intro:2500` = 2.5 s into the intro, `result:2500` = 2.5 s into the result screen),
+`--safe-zones` (with `--debug-frame` on a 9:16 video: tints the areas TikTok's
+UI covers red, to check nothing important sits there), `--no-hd-fade`.
 
 For TikTok / shorts use `--preset tiktok` (1080×1920, 60 fps, 9:16 phone
-layout: playfield fitted to the width, map info and score above it, combo,
+layout: playfield fitted to the width, map title, artist, difficulty, star
+rating and mods plus score/acc/pp above it, combo,
 counts, keys, player badge and hit error below, outside darkened; the intro
 and result screen are rearranged into one column).
 `--aspect 9:16` (or `16:9`) works with any preset: it fixes the shape and the

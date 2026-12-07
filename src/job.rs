@@ -291,6 +291,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
             Err(e) => eprintln!("warning: star rating lookup: {e:#}"),
         }
     }
+    scene.stars = final_sum.stars;
     if result_ms > 0.0 {
         scene.result = Some(final_sum.clone());
     }
@@ -421,6 +422,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
             overlay,
             args.output.clone(),
             &preset_name,
+            args.safe_zones,
         );
     }
 
@@ -646,6 +648,22 @@ pub fn batch(replays: &[PathBuf], args: &RenderArgs, json: bool, offline: bool) 
     Ok(())
 }
 
+/// Tint TikTok's covered areas red (debug frames only).
+fn shade_safe_zones(pixels: &mut [u8], width: u32, height: u32) {
+    for [x, y, w, h] in crate::sim::layout::tiktok_covered(width, height) {
+        let (x0, y0) = (x as u32, y as u32);
+        let (x1, y1) = (((x + w) as u32).min(width), ((y + h) as u32).min(height));
+        for py in y0..y1 {
+            for px in x0..x1 {
+                let i = ((py * width + px) * 4) as usize;
+                pixels[i] = (pixels[i] as f32 * 0.6 + 255.0 * 0.4) as u8;
+                pixels[i + 1] = (pixels[i + 1] as f32 * 0.6) as u8;
+                pixels[i + 2] = (pixels[i + 2] as f32 * 0.6) as u8;
+            }
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn debug_png(
     scene: &Scene,
@@ -657,6 +675,7 @@ fn debug_png(
     overlay: Option<image::RgbaImage>,
     output: Option<PathBuf>,
     preset_name: &str,
+    safe_zones: bool,
 ) -> Result<Value> {
     let t = if at == "mid" {
         let (a, b) = scene.time_range();
@@ -698,7 +717,10 @@ fn debug_png(
     let list = scene.draw(t);
     let sprites = list.sprites.len();
     let start = std::time::Instant::now();
-    let pixels = renderer.render(&[list]).map_err(coded(4))?;
+    let mut pixels = renderer.render(&[list]).map_err(coded(4))?;
+    if safe_zones && height > width {
+        shade_safe_zones(&mut pixels, width, height);
+    }
     let gpu_ms = start.elapsed().as_secs_f64() * 1000.0;
     let out = output.unwrap_or_else(|| config::debug_dir().join("debug_frame.png"));
     if let Some(dir) = out.parent() {

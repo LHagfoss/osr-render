@@ -6,15 +6,24 @@ use image::RgbaImage;
 
 use super::intro::{self, IntroInfo};
 use super::{Info, layers, rect};
-use crate::sim::layout::{Aspect, Layout};
+use crate::sim::layout::{Aspect, BUTTONS_X, Layout};
 use crate::sim::result::{CardPart, Part, Summary};
 
 const PAD: u32 = 2;
 
-/// Portrait design widths in logical px: the widest result layer (Row, 900)
-/// and the intro layers (1112) plus margins span the video width.
+/// Portrait design width in logical px: the widest result layer (Row, 900)
+/// plus margins spans the video width.
 const PORTRAIT_CARD_W: f32 = 1000.0;
-const PORTRAIT_INTRO_W: f32 = 1200.0;
+
+/// Portrait intro: 14 ui margins, layers (1112 logical px wide) end before
+/// TikTok's button column.
+fn intro_margin(width: u32) -> f32 {
+    14.0 * width as f32 / 640.0
+}
+
+fn intro_k(width: u32) -> f32 {
+    (width as f32 * BUTTONS_X - 2.0 * intro_margin(width)) / 1112.0
+}
 
 /// Top-left of a layer in output px on a portrait (9:16) video. Result
 /// layers stack in one column (rank, pp, score centred; the rest left
@@ -38,11 +47,12 @@ fn portrait_pos(part: Part, size: (u32, u32), width: u32, height: u32) -> [f32; 
             [14.0 * l.ui, l.keys[1] - ph / 2.0]
         }
         Part::IntroBanner | Part::IntroTitle | Part::IntroStats | Part::IntroMeta => {
-            // The intro rects span y 76..710 of 720; centre that block at 43%.
-            let ki = w / PORTRAIT_INTRO_W;
+            // The intro rects span y 76..710 of 720; centre that block at 43%,
+            // left of TikTok's button column.
+            let ki = intro_k(width);
             let r = rect(part);
             let dy = h * 0.43 - (76.0 + 710.0) / 2.0 * ki;
-            [centred, r[1] * ki + dy]
+            [intro_margin(width), r[1] * ki + dy]
         }
     }
 }
@@ -60,7 +70,7 @@ pub fn build(
     let portrait = Aspect::of(width, height) == Aspect::Portrait;
     let (k, k_intro) = if portrait {
         let w = width as f32;
-        (w / PORTRAIT_CARD_W, w / PORTRAIT_INTRO_W)
+        (w / PORTRAIT_CARD_W, intro_k(width))
     } else {
         let k = height as f32 / super::H as f32;
         (k, k)

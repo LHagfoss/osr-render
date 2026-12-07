@@ -212,13 +212,24 @@ impl Scene {
         // Portrait: map title block in the top band.
         if let Some([x, mut y]) = self.layout.info {
             let map = &self.map;
+            // Room up to the score column (widest score: 7 digits at 34 px).
+            let score_w = font::get().width("0 000 000", 34.0 * ui);
+            let max_w = self.layout.stats[0] - score_w - 24.0 * ui - x;
+            let mut diff = format!("[{}]", map.version);
+            if let Some(s) = self.stars {
+                diff.push_str(&format!("  {s:.2}*"));
+            }
+            if !self.mods.acronyms.is_empty() {
+                diff.push_str(&format!("  +{}", self.mods.acronyms));
+            }
             let lines = [
-                (map.title.as_str().to_owned(), 30.0),
+                (map.title.clone(), 30.0),
                 (map.artist.clone(), 17.0),
-                (format!("[{}]", map.version), 19.0),
+                (diff, 19.0),
                 (format!("mapped by {}", map.creator), 14.0),
             ];
             for (s, h) in lines {
+                let s = text::fit(&s, h * ui, max_w);
                 self.hud_text(out, &s, [x, y + h * ui / 2.0], h, -1, alpha);
                 y += h * ui * 1.25;
             }

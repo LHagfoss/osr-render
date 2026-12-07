@@ -81,7 +81,16 @@ Live rank icon verified with `cargo run --release -- render assets/test/solo-rep
   1080×1920 + AAC 41.8 s; frames at 2 s (intro), 33 s (gameplay) and 40 s
   (result) inspected. 16:9 intro/result frames are pixel-identical to the
   build before.
-- Known 9:16 limits: on low-CS maps (big circles) a circle on the playfield's
+- S3: the top band shows title, artist, `[diff]  7.91*  +DTHD` and mapper,
+  each cut with "..." before the score column (`text::fit`); counts, keys
+  and the intro end left of TikTok's button column. `--safe-zones` with
+  `--debug-frame` tints TikTok's covered areas. Proof: `--preset tiktok
+  --skin aristia --safe-zones --debug-frame mid|intro:3000|result:5000` on
+  the Say Goodbye test replay (`debug/ratio/s3-*.png`, inspected: no text
+  in a red area). 16:9 gameplay, intro and result frames still
+  pixel-identical to the build before M6.
+- Known 9:16 limits: the playfield's right edge runs under TikTok's
+  (see-through) button column; shrinking it was judged worse. on low-CS maps (big circles) a circle on the playfield's
   bottom edge can still touch the UR label (the room left is 40 osu! px); the
   result card's map title is cut with "..." at 830 logical px. A faint line shows at the top
   edge of the dim fade (12 flat strips); fix with more strips or in the
@@ -109,11 +118,13 @@ Live rank icon verified with `cargo run --release -- render assets/test/solo-rep
 ## Exact next step
 
 M6 (TikTok shorts, see `PROJECT_PLAN.md` › M6) is the active milestone.
-S1, S1b and S2 are done. Next: S3 polish in `src/sim/layout.rs` ›
-`Layout::portrait` and `src/sim/hud.rs` › `draw_hud` (portrait info block):
-mods and star rating in the top band, cut a long title so it never runs into
-the score column, a faint playfield edge, and a `--debug-frame` safe-zone
-overlay. Then S5 (`short` command), S5b (highlights), S4 (face cam), S6 (upload).
+S1–S3 are done (9:16 rendering is complete). Next: S5, a `short`
+subcommand in `src/main.rs` (wired in `src/job.rs`, files written by
+`src/outputs.rs`) that renders with the `tiktok` preset into
+`out/shorts/<score_id>/` as `video.mp4`, `cover.jpg` (a 1080×1920 cover:
+reuse `src/thumbnail/card.rs` › `build` at 9:16 and flatten the layers over
+the blurred background) and `caption.txt` + `post.json` built from the
+sidecar. Then S5b (highlights), S4 (face cam), S6 (upload).
 
 Older optional polish:
 1. Slider-tail judging is more lenient than lazer (live score up to +1.7%):
@@ -129,6 +140,7 @@ Check a render: `osr-render render <osr>` writes `.mp4`, `.json`, `.jpg` in
 - 2026-12-07: Aspect ratios are hand-placed per ratio in `sim::layout::Layout` (not computed from one formula): portrait when height > width. Portrait scale: playfield = width / 576 (512 osu! px + circle room), HUD `ui` = width / 640, playfield centred at 45% of the height so the bottom ~20% (TikTok caption) stays free.
 - 2026-12-07: `[video] aspect` fixes the shape and takes the size from the shorter of width/height (`16:9` at 1080 → 1920×1080, `9:16` → 1080×1920; even sizes for H.264). Unset keeps width × height as given, so old presets and explicit sizes behave as before. Only ratios with a hand-made layout are accepted (`preset::ASPECTS`).
 - 2026-12-07: 9:16 cards keep the 16:9 layer bitmaps and only move them (`card::portrait_pos`): result layers drawn at width/1000 (widest layer, Row, is 900), intro at width/1200 (layers are 1112 wide). Slide-in distances use `min(w, h) / 720` so 16:9 is unchanged. Playfield centre moved to 43% of the height and stat rows start 40 osu! px below it so edge circles clear the hit error bar.
+- 2026-12-07: TikTok covered areas (approximate, `layout::tiktok_covered`): top 7%, bottom 20%, right 13% from 40% to 80% of the height (`BUTTONS_X` = 0.87). HUD stats and the intro end before `BUTTONS_X`; the playfield may run under the buttons. No playfield edge line: the outside dim already shows the edge. The HUD font is ASCII only, so stars show as `7.91*` (osu! community notation) and cut text ends in "...".
 - 2026-12-07: Portrait outside-dim ends one circle radius past the playfield plus a 48·ui feather, so circles on the border stay bright; it fades with `intro_hud_alpha`.
 - 2026-12-07: TikTok Content Posting API: unaudited clients can only post privately (max 5 users / 24 h), so `publish` uploads to drafts and the user posts from the app. Highlights only cut a map when it is longer than the account's `max_video_post_duration_sec`.
 

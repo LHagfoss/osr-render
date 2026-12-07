@@ -132,6 +132,9 @@ pub struct RenderArgs {
     /// Render one frame to a PNG in debug/ and exit: map time in ms, "mid", "obj:<index>", "intro:<ms>" or "result:<ms>".
     #[arg(long)]
     pub debug_frame: Option<String>,
+    /// With --debug-frame on a 9:16 video: shade the areas TikTok's UI covers (red).
+    #[arg(long)]
+    pub safe_zones: bool,
     /// Visual only: draw objects as if Hidden were off (fades and approach circles).
     #[arg(long)]
     pub no_hd_fade: bool,

@@ -95,13 +95,29 @@ impl Layout {
             ui,
             hit_error: [w / 2.0, row(0.0)],
             combo: [m, row(1.0)],
-            counts: [w - m, row(1.0)],
-            keys: [w - m, row(2.0)],
+            // Right-hand stats end before TikTok's button column.
+            counts: [w * BUTTONS_X - m, row(1.0)],
+            keys: [w * BUTTONS_X - m, row(2.0)],
             stats: [w - m, h * 0.075],
             info: Some([m, h * 0.075]),
             dim_outside: Some([pf_top, pf_bottom]),
         }
     }
+}
+
+/// TikTok's button column starts at this fraction of the width (9:16).
+pub const BUTTONS_X: f32 = 0.87;
+
+/// Areas TikTok's own UI covers on a 9:16 video, `[x, y, w, h]` in output px:
+/// the top tabs, the caption and music bar, and the right-hand button column.
+/// Approximate; used by `--safe-zones` to check a layout by eye.
+pub fn tiktok_covered(width: u32, height: u32) -> [[f32; 4]; 3] {
+    let (w, h) = (width as f32, height as f32);
+    [
+        [0.0, 0.0, w, h * 0.07],
+        [0.0, h * 0.8, w, h * 0.2],
+        [w * BUTTONS_X, h * 0.4, w * (1.0 - BUTTONS_X), h * 0.4],
+    ]
 }
 
 #[cfg(test)]
@@ -124,5 +140,7 @@ mod tests {
         assert!(l.pf.offset.x > 0.0 && right < 1080.0);
         let bottom = l.pf.offset.y + 384.0 * l.pf.scale;
         assert!(l.hit_error[1] > bottom && l.keys[1] < 1920.0 * 0.8);
+        // Right-hand stats stay left of the button column.
+        assert!(l.counts[0] < 1080.0 * BUTTONS_X && l.keys[0] < 1080.0 * BUTTONS_X);
     }
 }
