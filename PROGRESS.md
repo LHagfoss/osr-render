@@ -89,6 +89,10 @@ Check a render: `osr-render render <osr>` writes `.mp4`, `.json`, `.jpg` in
 
 ## Decisions log
 
+- 2026-12-07: PRs targeting main run formatting, type checking and Clippy on
+  macOS in `.github/workflows/rust.yml`. Run tests and release renders locally
+  as documented in `CONTRIBUTING.md`.
+
 - 2026-12-07: The local mrekk MP4 had a −90° display matrix. Cleared it with
   `ffmpeg -display_rotation:v:0 0 -i input.mp4 -map 0 -c copy -movflags +faststart output.mp4`.
   `ffprobe` confirmed upright 1920×1080 playback with no rotation matrix, and

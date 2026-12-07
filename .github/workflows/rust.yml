@@ -1,0 +1,27 @@
+name: Rust CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Rust checks
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust
+        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+      - name: Formatting
+        run: cargo +1.100.1 fmt --all -- --check
+      - name: Type checking
+        run: cargo +1.100.1 check --locked --all-targets
+      - name: Clippy
+        run: cargo +1.100.1 clippy --locked --all-targets -- -D warnings
