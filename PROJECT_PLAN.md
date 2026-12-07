@@ -275,9 +275,10 @@ maps or hitsounds-only plus an in-app TikTok sound); face cam wanted.
 - [x] S5 `short` command: `out/shorts/<score_id>/` with the 9:16 video, a
       tall cover JPG, `caption.txt` (title, diff, mods, acc, pp, hashtags)
       and `post.json`.
-- [ ] S5b Highlights: `src/sim/highlight.rs` picks the best window from
-      rosu-pp strains, judging (FC finish, pp climb, saves) and key/cursor
-      intensity; used to cut long maps and for a 1 s result hook up front.
+- [x] S5b Highlights: `src/sim/highlight.rs` picks the window with the
+      steepest live-pp climb (misses lower it), the finish preferred;
+      `--max-seconds` cuts a longer video to it, `--hook` opens with 1 s of
+      the frozen result screen. `short` uses 600 s and a 1 s hook.
 - [ ] S6 TikTok upload: own TikTok developer app, OAuth token via `config/`
       (secret prompt, never printed), `publish tiktok <folder>` uploads to
       drafts; a ledger in `cache/` prevents double posts. Unaudited apps can

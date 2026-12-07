@@ -1,6 +1,8 @@
 //! `short`: one replay → a TikTok-ready folder in `out/shorts/<id>/`:
 //! `video.mp4` (9:16, `tiktok` preset), `video.json` (sidecar), `cover.jpg`
 //! (a frame of the 9:16 result screen), `caption.txt` and `post.json`.
+//! A play longer than TikTok allows is cut to its best stretch, and the video
+//! opens with a 1 s hook of the result screen.
 //! Nothing here posts anything; `post.json` starts as `"status": "ready"`.
 
 use std::path::{Path, PathBuf};
@@ -11,9 +13,15 @@ use serde_json::{Value, json};
 use crate::parser::replay::Replay;
 use crate::{RenderArgs, coded, config, encode, job};
 
-/// Seconds before the end of the video to take the cover from: 4.5 s into the
-/// 7 s result screen, after every layer has slid in and before the fade out.
+/// Without a hook, the cover is taken this many seconds before the end: 4.5 s
+/// into the 7 s result screen, after every layer has slid in.
 const COVER_FROM_END_S: f64 = 2.5;
+
+/// TikTok's upload limit until S6 reads `max_video_post_duration_sec`.
+const MAX_SECONDS: f64 = 600.0;
+
+/// The result screen shown first, as the hook.
+const HOOK_SECONDS: f64 = 1.0;
 
 const HASHTAGS: [&str; 3] = ["osu", "osugame", "rhythmgame"];
 
@@ -128,6 +136,10 @@ pub fn short(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Res
     a.output = Some(video.clone());
     a.no_sidecar = false;
     a.no_thumbnail = true;
+    if a.start.is_none() && a.end.is_none() {
+        a.max_seconds.get_or_insert(MAX_SECONDS);
+    }
+    a.hook.get_or_insert(HOOK_SECONDS);
     let r = job::render(replay, &a, json, offline)?;
 
     let sidecar_path = dir.join("video.json");
@@ -137,7 +149,14 @@ pub fn short(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Res
     )?;
     let duration = r["video_seconds"].as_f64().unwrap_or(0.0);
     let cover = dir.join("cover.jpg");
-    encode::frame_at(&video, (duration - COVER_FROM_END_S).max(0.0), &cover).map_err(coded(4))?;
+    // The hook is the finished result screen; without one, take it from the end.
+    let hook = r["hook_seconds"].as_f64().unwrap_or(0.0);
+    let cover_at = if hook > 0.0 {
+        hook / 2.0
+    } else {
+        (duration - COVER_FROM_END_S).max(0.0)
+    };
+    encode::frame_at(&video, cover_at, &cover).map_err(coded(4))?;
     let text = caption(&sidecar);
     std::fs::write(dir.join("caption.txt"), format!("{text}\n"))?;
 
@@ -151,6 +170,8 @@ pub fn short(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Res
         "caption": text,
         "hashtags": HASHTAGS,
         "duration_s": duration,
+        "hook_seconds": hook,
+        "highlight": r["highlight"],
         "width": render["width"],
         "height": render["height"],
         "score_id": sidecar["play"]["score_id"],

@@ -3,6 +3,7 @@
 
 pub mod cursor;
 pub mod difficulty;
+pub mod highlight;
 mod hiterror;
 mod hud;
 pub mod intro;

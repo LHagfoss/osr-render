@@ -60,6 +60,13 @@ osr-render --json short ~/Downloads/<replay>.osr      # tiktok preset, full map
   (`"status": "ready"`, caption, hashtags, links, duration, a music note).
   `-o <folder>` sets the folder. Every render flag works (`--preset`,
   `--skin`, ...); `--around-miss` and `--debug-frame` are refused (exit 1).
+- The video opens with a 1 s hook: the finished result screen, frozen and
+  silent, then the play (`--hook <s>` changes it, `--hook 0` turns it off).
+- A video longer than 600 s (TikTok's limit for now; `--max-seconds <s>`
+  sets another) is cut to its best stretch: the steepest pp climb, the
+  finish (and result screen) preferred, 1.5 s lead-in, no intro. `post.json`
+  and the result have `highlight` (`start_ms`, `end_ms`, `finish`) or null.
+  The cover is the hook frame.
 - It never posts anything. Show the user the cover and caption and let them
   decide. A folder whose `post.json` says `"status": "posted"` is never
   overwritten (error).
@@ -87,7 +94,9 @@ result screen), `--no-background`, `--no-audio`
 (no music), `--no-hitsounds`, `--music-volume 0..1`, `--hitsound-volume 0..1`,
 `--audio-offset <ms>` (positive = music later), `--no-hud` (also no keys,
 hit error bar or result screen), `--start/--end <map ms>` (clip),
-`--around-miss [s]`, `--no-sidecar`, `--no-thumbnail`,
+`--around-miss [s]`, `--max-seconds <s>` (cut a longer video to its best
+stretch, see the short section; not with `--start/--end/--around-miss`),
+`--hook <s>` (open with the frozen result screen), `--no-sidecar`, `--no-thumbnail`,
 `--debug-frame <ms|mid|obj:N|intro:MS|result:MS>` (one PNG into `debug/` instead of a
 video; `intro:2500` = 2.5 s into the intro, `result:2500` = 2.5 s into the result screen),
 `--safe-zones` (with `--debug-frame` on a 9:16 video: tints the areas TikTok's

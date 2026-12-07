@@ -5,7 +5,7 @@ session (see `AGENTS.md` › Session start and end).
 
 ## Status
 
-**Phase:** 2. M6 (TikTok shorts, 9:16) in progress on `proto/aspect-layouts`. M1–M3 done; most of M4 and M5 done (2026-12-07): skins, presets,
+**Phase:** 2. M6 (TikTok shorts, 9:16) in progress on `proto/aspect-layouts` (S1–S3, S5, S5b done). M1–M3 done; most of M4 and M5 done (2026-12-07): skins, presets,
 batch, judging, HUD (combo/accuracy/pp), judgement popups, hitsounds, slider
 ticks, agent skill. Advanced HUD (2026-12-07): lazer score, rolling numbers,
 key overlay, hit error bar + UR, animated result screen, background blur +
@@ -95,6 +95,14 @@ Live rank icon verified with `cargo run --release -- render assets/test/solo-rep
   cover.jpg (1080×1920, result screen, inspected), caption.txt and post.json.
   A folder with `"status": "posted"` is refused before rendering;
   `--around-miss`/`--debug-frame` exit 1.
+- S5b highlights and hook work: `osr-render --json short <osr>
+  --max-seconds 30 -o debug/shorts-test/cut30` on the Say Goodbye replay
+  gave exactly 30.0 s: 1 s frozen result screen (audio -52 dB), then map
+  7.7-51.2 s (stops at the 380 pp peak, before the late misses);
+  `--max-seconds 45` → 45.0 s ending on the finish with the result screen
+  (`cut45`, frames inspected); `--max-seconds 9` exits 1. Uncut `short`
+  is 57.9 s (hook + intro + play + result). 16:9 gameplay, intro and result
+  frames pixel-identical to the S5 build.
 - Known 9:16 limits: the playfield's right edge runs under TikTok's
   (see-through) button column; shrinking it was judged worse. on low-CS maps (big circles) a circle on the playfield's
   bottom edge can still touch the UR label (the room left is 40 osu! px); the
@@ -124,12 +132,13 @@ Live rank icon verified with `cargo run --release -- render assets/test/solo-rep
 ## Exact next step
 
 M6 (TikTok shorts, see `PROJECT_PLAN.md` › M6) is the active milestone.
-S1–S3 and S5 are done. Next, S5b: a new `src/sim/highlight.rs` with
-`fn best_window(strains: &[f64], judgements, max_ms) -> Range<f64>`
-(rosu-pp section strains via `src/sim/pp.rs`, plus FC finish / pp climb),
-used by `src/short.rs` › `short` when the map is longer than TikTok's
-`max_video_post_duration_sec` (known after S6; use 600 s until then), and a
-1 s result hook before the intro. Then S4 (face cam), S6 (TikTok upload).
+S1–S3, S5 and S5b are done. Next, S4 (face cam): `--facecam <video>` in
+`src/main.rs` › `RenderArgs`, overlaid by ffmpeg in `src/encode/mod.rs` ›
+`args` into the bottom band below the key overlay (`Layout::keys` row 2 to
+80% of the height), synced by cross-correlating the cam's audio with the
+map audio (new `src/audio/sync.rs`), `--facecam-offset <ms>` to override.
+Then S6 (TikTok upload; `short.rs` › `MAX_SECONDS` becomes the API's
+`max_video_post_duration_sec`).
 
 Older optional polish:
 1. Slider-tail judging is more lenient than lazer (live score up to +1.7%):
@@ -233,6 +242,8 @@ Check a render: `osr-render render <osr>` writes `.mp4`, `.json`, `.jpg` in
   un-premultiplies after linear sampling (no dark fringes).
 - 2026-12-07: skin combo colours win over the beatmap's unless
   `look.beatmap_colors = true`.
+- 2026-12-07: Highlights score windows by live-pp climb per ms (gradual pp rises fastest through hard sections and drops at misses; no separate strain pass needed). A finish window is shorter (the result screen shares the budget) and gets +10% of peak pp; open windows must stop at least the result screen's span before the finish, because stopping 1 s short of the end (Say Goodbye at 45 s, late misses) drops the payoff.
+- 2026-12-07: The hook is frozen frames before the range (`video::Hook`) at result start + (result − 2.5 s), and `encode::Settings::lead_s` delays the whole mixed audio with one `adelay` at the end of the graph, so music, intro audio and hitsounds stay in sync without touching their own offsets.
 - 2026-12-07: hitsound default volume 0.3, music 0.7: at 0.6 the Rafis samples
   were as loud as the music (−15 vs −14 dB mean).
 - 2026-12-07: hitsound track is a temp f32 WAV in `cache/tmp/`, deleted after

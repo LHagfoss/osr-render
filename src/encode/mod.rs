@@ -70,6 +70,9 @@ pub struct Settings {
     pub hitsounds: Option<PathBuf>,
     /// Where ffmpeg's log goes while encoding (deleted on success).
     pub log_dir: PathBuf,
+    /// Silence (seconds) before all audio: video frames shown before the
+    /// audio's start, like the result hook.
+    pub lead_s: f64,
 }
 
 pub struct Encoder {
@@ -186,12 +189,18 @@ pub fn ffmpeg_args(out: &Path, s: &Settings) -> Vec<String> {
         a.extend(["-i".into(), h.display().to_string()]);
         inputs
     });
+    let lead_ms = (s.lead_s * 1000.0).round() as i64;
+    let lead = if lead_ms > 0 {
+        format!(",adelay={lead_ms}:all=1")
+    } else {
+        String::new()
+    };
     let graph = match (music_chain, hits_input) {
         (Some(m), Some(h)) => Some(format!(
-            "{m}[m];[m][{h}:a]amix=inputs=2:normalize=0:duration=shortest,alimiter=limit=0.98:level=0[a]"
+            "{m}[m];[m][{h}:a]amix=inputs=2:normalize=0:duration=shortest,alimiter=limit=0.98:level=0{lead}[a]"
         )),
-        (Some(m), None) => Some(format!("{m}[a]")),
-        (None, Some(h)) => Some(format!("[{h}:a]alimiter=limit=0.98:level=0[a]")),
+        (Some(m), None) => Some(format!("{m}{lead}[a]")),
+        (None, Some(h)) => Some(format!("[{h}:a]alimiter=limit=0.98:level=0{lead}[a]")),
         (None, None) => None,
     };
     if let Some(g) = graph {
@@ -358,6 +367,7 @@ mod tests {
             }),
             hitsounds: None,
             log_dir: PathBuf::from("debug"),
+            lead_s: 0.0,
         };
         let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
         assert!(a.contains("-ss 1.500 -i a.mp3"), "{a}");
@@ -382,6 +392,7 @@ mod tests {
             }),
             hitsounds: Some("h.wav".into()),
             log_dir: PathBuf::from("debug"),
+            lead_s: 0.0,
         };
         let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
         assert!(a.contains("-i a.mp3 -i h.wav"), "{a}");
@@ -409,6 +420,7 @@ mod tests {
             }),
             hitsounds: Some("h.wav".into()),
             log_dir: PathBuf::from("debug"),
+            lead_s: 0.0,
         };
         let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
         assert!(

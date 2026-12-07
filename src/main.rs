@@ -197,6 +197,15 @@ pub struct RenderArgs {
     /// SECONDS (default 3) before and after it, nearby misses merged.
     #[arg(long, value_name = "SECONDS", num_args = 0..=1, default_missing_value = "3")]
     pub around_miss: Option<f64>,
+    /// Longest video allowed (seconds, hook and result screen included). A
+    /// longer play is cut to its best stretch (biggest pp climb, the finish
+    /// preferred) and loses the intro.
+    #[arg(long, value_name = "SECONDS")]
+    pub max_seconds: Option<f64>,
+    /// Open with SECONDS of the result screen before the play (a hook for
+    /// shorts). Needs the result screen.
+    #[arg(long, value_name = "SECONDS")]
+    pub hook: Option<f64>,
     /// Do not write <video>.json with the play's details next to the video.
     #[arg(long)]
     pub no_sidecar: bool,

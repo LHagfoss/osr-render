@@ -224,6 +224,14 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         ..
     } = crate::load(replay, args.beatmap.as_deref(), offline)?;
     let (preset_name, p) = settings(args, &mod_list(&rep.mods.acronyms))?;
+    if args.max_seconds.is_some()
+        && (args.start.is_some() || args.end.is_some() || args.around_miss.is_some())
+    {
+        return Err(anyhow::anyhow!(
+            "--max-seconds picks its own range; drop --start/--end/--around-miss"
+        ))
+        .map_err(coded(1));
+    }
     // The HUD font; cached once, read by `font::get` (Arial if this fails).
     if let Err(e) = fetch::ui_font(crate::font::HUD_WEIGHT, offline) {
         eprintln!("warning: HUD font: {e:#}");
@@ -266,7 +274,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
     scene.set_pp(pp_timeline);
     let multiplier = crate::sim::score::multiplier(&rep.mods, &rep.timestamp);
     scene.score = crate::sim::score::timeline(&scene.judgements, rep.is_lazer, multiplier);
-    let intro_ms =
+    let mut intro_ms =
         if p.hud.intro_screen.unwrap() && args.start.is_none() && args.around_miss.is_none() {
             p.hud.intro_seconds.unwrap().max(0.0) as f64 * 1000.0
         } else {
@@ -277,6 +285,19 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
     } else {
         0.0
     };
+    let mut hook_s = args.hook.unwrap_or(0.0).max(0.0);
+    if hook_s > 0.0 && result_ms <= 0.0 {
+        eprintln!("warning: --hook needs the result screen; no hook");
+        hook_s = 0.0;
+    }
+    let cut = match args.max_seconds {
+        Some(max) => crate::sim::highlight::plan(&scene, max, hook_s, intro_ms, result_ms)
+            .map_err(coded(1))?,
+        None => None,
+    };
+    if cut.is_some() {
+        intro_ms = 0.0;
+    }
     let mut final_sum = summary(&scene, &rep);
     // osu!'s own star rating (with mods) when known; rosu-pp can lag behind.
     if let Some(id) = online.beatmap_id {
@@ -442,9 +463,23 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         }),
     };
     let (auto_start, auto_end) = scene.time_range();
-    let full = video::Range {
-        start: args.start.unwrap_or(auto_start),
-        end: args.end.unwrap_or(auto_end),
+    let full = match cut {
+        Some(c) => video::Range {
+            start: c.start,
+            end: if c.finish { auto_end } else { c.end },
+        },
+        None => video::Range {
+            start: args.start.unwrap_or(auto_start),
+            end: args.end.unwrap_or(auto_end),
+        },
+    };
+    // The hook: the result screen frozen once every layer is in.
+    let hook = match scene.result_start() {
+        Some(rs) if hook_s > 0.0 => Some(video::Hook {
+            t: rs + (result_ms - 2500.0).max(0.0) * rate,
+            frames: (hook_s * fps as f64).round() as u64,
+        }),
+        _ => None,
     };
     let misses = scene.judgements.miss_times();
     // (output, range) per video: the whole replay, or one clip per miss.
@@ -536,9 +571,10 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
             }),
             hitsounds: hitsound_track.as_ref().map(|w| w.0.clone()),
             log_dir: config::debug_dir(),
+            lead_s: hook.map_or(0.0, |h| h.frames as f64 / fps as f64),
         };
-        let sum =
-            video::render(&scene, &mut renderer, path, &settings, range, json).map_err(coded(4))?;
+        let sum = video::render(&scene, &mut renderer, path, &settings, range, hook, json)
+            .map_err(coded(4))?;
         drop(hitsound_track);
         total.frames += sum.frames;
         total.video_seconds += sum.video_seconds;
@@ -608,7 +644,10 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
                "wall_seconds": (total.wall_seconds * 10.0).round() / 10.0,
                "fps": total.fps().round(), "realtime": (total.realtime() * 100.0).round() / 100.0,
                "codec": codec.name(), "adapter": renderer.adapter_info, "music": music,
-               "hitsounds": hitsound_info, "score": score, "human": human }),
+               "hitsounds": hitsound_info, "score": score,
+               "highlight": cut.map(|c| json!({ "start_ms": c.start.round(), "end_ms": c.end.round(), "finish": c.finish })),
+               "hook_seconds": hook.map_or(0.0, |h| h.frames as f64 / fps as f64),
+               "human": human }),
     )
 }
 
