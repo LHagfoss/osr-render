@@ -95,13 +95,14 @@ impl Scene {
         let per_ms = half_w / (w.meh / rate) as f32;
         let [cx, cy] = self.layout.hit_error;
         let a = |x: f32| x * alpha;
+        let band_radius = 4.0 * ui;
         for (win, h) in [(w.meh, Hit::Meh), (w.ok, Hit::Ok), (w.great, Hit::Great)] {
             let c = hit_color(h);
             let hw = (win / rate) as f32 * per_ms;
             out.push(shape(
                 [cx, cy],
-                [hw, 3.0 * ui],
-                3.0 * ui,
+                [hw, band_radius],
+                band_radius,
                 0.0,
                 [c[0], c[1], c[2], a(0.6)],
             ));
@@ -109,21 +110,23 @@ impl Scene {
         let e = &self.hit_errors;
         let n = e.count(t);
         let first = e.hits[..n].partition_point(|h| h.0 < t - TICK_MS * rate);
+        let tick_radius = 1.8 * ui;
         for &(ht, off, h) in &e.hits[first..n] {
             let age = ((t - ht) / rate / TICK_MS) as f32;
             let c = hit_color(h);
             out.push(shape(
                 [cx + off as f32 * per_ms, cy],
-                [1.3 * ui, 11.0 * ui],
-                1.0 * ui,
+                [tick_radius, 11.0 * ui],
+                tick_radius,
                 0.0,
                 [c[0], c[1], c[2], a(0.9 * (1.0 - age))],
             ));
         }
+        let center_radius = 1.5 * ui;
         out.push(shape(
             [cx, cy],
-            [1.0 * ui, 14.0 * ui],
-            1.0 * ui,
+            [center_radius, 14.0 * ui],
+            center_radius,
             0.0,
             [1.0, 1.0, 1.0, a(0.9)],
         ));
