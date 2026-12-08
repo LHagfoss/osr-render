@@ -197,7 +197,8 @@ extends = "nomod"
 [look]   # skin, background, background_dim, background_blur, parallax, cursor_size, beatmap_colors
 [hud]    # combo, accuracy, pp, judgements, show_300, judgement_size, score, keys,
          # hit_error, progress, progress_time, intro_screen, intro_seconds, result_screen, result_seconds
-[audio]  # music, music_volume, hitsounds, hitsound_volume, hitsound_source (skin|map), offset_ms
+[audio]  # music, music_volume, hitsounds, hitsound_volume, hitsound_source (skin|map), offset_ms,
+         # normalize (final mix to -14 LUFS, -1 dBTP; on for final, tiktok, yt-short)
 [edit]   # transitions (zoom/flash cut in, fade out), transition_sound (whoosh volume, 0 = off),
          # hook_text (big pp / acc / FC / mods / stars text over the first ~2 s),
          # beat_pulse (playfield zoom bump on each beat during kiai)

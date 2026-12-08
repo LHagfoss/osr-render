@@ -190,6 +190,7 @@ pub fn run(
             log_dir: config::debug_dir(),
             lead_s: hook.map_or(0.0, |h| h.frames as f64 / fps as f64),
             transitions: transitions.then_some(video_s),
+            normalize: p.audio.normalize.unwrap(),
             facecam: media.cam.as_ref().map(|(path, rect, synced)| {
                 let hook_s = hook.map_or(0.0, |h| h.frames as f64 / fps as f64);
                 crate::facecam::overlay(path.clone(), *rect, *synced, range.start, rate, hook_s)
