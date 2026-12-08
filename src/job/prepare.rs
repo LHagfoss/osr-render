@@ -77,7 +77,7 @@ fn card_info<'a>(scene: &'a Scene, online: &Online, c: &'a Card) -> thumbnail::I
 }
 
 /// The preset with this run's flags applied on top.
-fn settings(args: &RenderArgs, mods: &[String]) -> Result<(String, Preset)> {
+pub fn settings(args: &RenderArgs, mods: &[String]) -> Result<(String, Preset)> {
     let dir = config::config_dir();
     let cfg = preset::load_config(&dir).map_err(coded(2))?;
     let name = preset::choose(&cfg, args.preset.as_deref(), mods);
@@ -244,15 +244,22 @@ fn blur_background(img: image::DynamicImage, px: f32) -> image::RgbaImage {
 }
 
 /// Skin by name in `skins/`, or a folder path; "none" = built-in look.
-fn load_skin(name: &str, score_font: bool) -> Result<Option<skin::Skin>> {
+/// A skin's folder: `skins/<name>/`, else `name` as a path; `None` for "none".
+pub fn skin_dir(name: &str) -> Option<PathBuf> {
     if name.eq_ignore_ascii_case("none") || name.is_empty() {
-        return Ok(None);
+        return None;
     }
     let by_name = config::skins_dir().join(name);
-    let path = if by_name.is_dir() {
+    Some(if by_name.is_dir() {
         by_name
     } else {
         PathBuf::from(name)
+    })
+}
+
+fn load_skin(name: &str, score_font: bool) -> Result<Option<skin::Skin>> {
+    let Some(path) = skin_dir(name) else {
+        return Ok(None);
     };
     if !path.is_dir() {
         return Err(anyhow!(
