@@ -125,6 +125,29 @@ impl Canvas {
         self.text(face, s, at, size, c, align);
     }
 
+    /// Text over a soft shadow (spread in a small ring and nudged down)
+    /// instead of a hard offset copy.
+    pub fn soft_shadowed(
+        &mut self,
+        face: &Face,
+        s: &str,
+        at: [f32; 2],
+        size: f32,
+        c: Color,
+        align: i32,
+    ) {
+        let r = (size * 0.07).max(1.0);
+        let dy = size * 0.05;
+        for i in 0..8 {
+            let a = i as f32 * std::f32::consts::TAU / 8.0;
+            let p = [at[0] + r * a.cos(), at[1] + dy + r * a.sin()];
+            self.text(face, s, p, size, [0.0, 0.0, 0.0, 0.09 * c[3]], align);
+        }
+        let core = [0.0, 0.0, 0.0, 0.22 * c[3]];
+        self.text(face, s, [at[0], at[1] + dy], size, core, align);
+        self.text(face, s, at, size, c, align);
+    }
+
     /// `tex` scaled into the logical rect, its colour multiplied by `tint`
     /// (osu! textures are white so they can be tinted).
     pub fn blit(&mut self, tex: &RgbaImage, [x, y, w, h]: [f32; 4], tint: Color) {

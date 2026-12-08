@@ -73,6 +73,20 @@ pub fn timeline(
         };
         out.push((last_t, attrs.pp));
     }
+    // Our judgements (and lazer's tick/tail counts) can differ a little from
+    // osu!'s, so the gradual pp may end off the official number. Ease the
+    // whole curve towards it over the play instead of jumping on the last note.
+    if let (Some(&(end_t, last)), Some(final_pp)) = (out.last(), final_pp)
+        && last > 0.0
+    {
+        let start_t = out[0].0;
+        let span = (end_t - start_t).max(1.0);
+        let ratio = final_pp / last;
+        for (t, pp) in &mut out {
+            let k = ((*t - start_t) / span).clamp(0.0, 1.0);
+            *pp *= 1.0 + (ratio - 1.0) * k;
+        }
+    }
     if let (Some((_, pp)), Some(final_pp)) = (out.last_mut(), final_pp) {
         *pp = final_pp;
     }
@@ -90,6 +104,18 @@ pub struct Counts {
     /// Lazer only: slider ticks/repeats and tails hit (None = let rosu-pp assume).
     pub large_tick_hits: Option<u32>,
     pub slider_end_hits: Option<u32>,
+}
+
+/// pp for an SS (every object a 300, full combo) with these mods.
+pub fn ss_pp(osu_file: &Path, legacy_mods: u32, clock_rate: f64, lazer: bool) -> Result<f64> {
+    let map = Beatmap::from_path(osu_file)
+        .with_context(|| format!("reading {} for pp", osu_file.display()))?;
+    Ok(rosu_pp::Performance::new(&map)
+        .mods(legacy_mods)
+        .clock_rate(clock_rate)
+        .lazer(lazer)
+        .calculate()
+        .pp())
 }
 
 /// `(pp, map max combo, star rating with mods)` for a finished play.
