@@ -552,6 +552,7 @@ fn simulate(map: &Beatmap, r: &Replay) -> serde_json::Value {
         r.is_lazer,
         objects.len(),
         &j,
+        None,
     )
     .map(|t| t.last().map_or(0.0, |x| x.1));
     let mult = sim::score::multiplier(&r.mods, &r.timestamp);

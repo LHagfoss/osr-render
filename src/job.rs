@@ -273,6 +273,11 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         Some(_) => Some(scene.use_facecam()),
         None => None,
     };
+    let multiplier = crate::sim::score::multiplier(&rep.mods, &rep.timestamp);
+    scene.score = crate::sim::score::timeline(&scene.judgements, rep.is_lazer, multiplier);
+    let mut final_sum = summary(&scene, &rep);
+    // osu!'s own pp for the play when known (pp formulas change over time).
+    let shown_pp = online.pp.or(final_sum.pp);
     let n = scene.map.objects.len();
     let pp_timeline = match crate::sim::pp::timeline(
         &scene.map.source,
@@ -281,6 +286,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         rep.is_lazer,
         n,
         &scene.judgements,
+        shown_pp,
     ) {
         Ok(t) => t,
         Err(e) => {
@@ -289,8 +295,6 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         }
     };
     scene.set_pp(pp_timeline);
-    let multiplier = crate::sim::score::multiplier(&rep.mods, &rep.timestamp);
-    scene.score = crate::sim::score::timeline(&scene.judgements, rep.is_lazer, multiplier);
     let mut intro_ms =
         if p.hud.intro_screen.unwrap() && args.start.is_none() && args.around_miss.is_none() {
             p.hud.intro_seconds.unwrap().max(0.0) as f64 * 1000.0
@@ -315,7 +319,6 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
     if cut.is_some() {
         intro_ms = 0.0;
     }
-    let mut final_sum = summary(&scene, &rep);
     // osu!'s own star rating (with mods) when known; rosu-pp can lag behind.
     if let Some(id) = online.beatmap_id {
         match fetch::api::attributes(
@@ -392,9 +395,8 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         &thumbnail::mods::split(&final_sum.mods),
         offline,
     ));
-    // osu!'s own pp for the play when known (pp formulas change over time).
     let mut shown = final_sum.clone();
-    shown.pp = online.pp.or(shown.pp);
+    shown.pp = shown_pp;
     let card_info = assets.as_ref().map(|a| thumbnail::Info {
         artist: &scene.map.artist,
         title: &scene.map.title,
