@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 use crate::parser::beatmap::Beatmap;
 use crate::parser::replay::Replay;
-use crate::{RenderArgs, caption, coded, config, encode, job};
+use crate::{RenderArgs, caption, coded, config, encode, job, library};
 
 /// Without a hook, the cover is taken this many seconds before the end: 4.5 s
 /// into the 7 s result screen, after every layer has slid in.
@@ -144,8 +144,13 @@ pub enum Kind {
 impl Kind {
     pub const ALL: [Kind; 3] = [Kind::TikTok, Kind::YtShort, Kind::Long];
 
+    /// The template for a subfolder name (`tiktok`, `youtube-short`, `youtube-video`).
+    pub fn from_dir(name: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|k| k.out_dir() == name)
+    }
+
     /// Subfolder inside the play's folder.
-    fn out_dir(self) -> &'static str {
+    pub fn out_dir(self) -> &'static str {
         match self {
             Kind::TikTok => "tiktok",
             Kind::YtShort => "youtube-short",
@@ -186,6 +191,37 @@ pub fn all(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Resul
         .collect::<Vec<_>>()
         .join("\n");
     Ok(json!({ "ok": true, "folders": made, "human": human }))
+}
+
+/// This template's args: its preset, length cap and hook on top of `args`,
+/// writing to `video`. `library` uses it too, to see what a render would use now.
+pub fn kind_args(kind: Kind, args: &RenderArgs, video: &Path) -> RenderArgs {
+    let mut a = args.clone();
+    a.output = Some(video.to_path_buf());
+    a.no_sidecar = false;
+    let cut = a.start.is_none() && a.end.is_none();
+    match kind {
+        Kind::Long => {
+            a.preset.get_or_insert_with(|| "final".into());
+            a.no_thumbnail = false;
+        }
+        Kind::TikTok => {
+            a.preset.get_or_insert_with(|| "tiktok".into());
+            a.no_thumbnail = true;
+            if cut {
+                a.max_seconds.get_or_insert(MAX_SECONDS);
+            }
+            a.hook.get_or_insert(HOOK_SECONDS);
+        }
+        Kind::YtShort => {
+            a.preset.get_or_insert_with(|| "yt-short".into());
+            a.no_thumbnail = true;
+            if cut {
+                a.max_seconds.get_or_insert(YT_SHORT_SECONDS);
+            }
+        }
+    }
+    a
 }
 
 pub fn make(
@@ -235,32 +271,10 @@ fn make_loaded(
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
 
     let video = dir.join("video.mp4");
-    let mut a = args.clone();
-    a.output = Some(video.clone());
-    a.no_sidecar = false;
-    let cut = a.start.is_none() && a.end.is_none();
-    match kind {
-        Kind::Long => {
-            a.preset.get_or_insert_with(|| "final".into());
-            a.no_thumbnail = false;
-        }
-        Kind::TikTok => {
-            a.preset.get_or_insert_with(|| "tiktok".into());
-            a.no_thumbnail = true;
-            if cut {
-                a.max_seconds.get_or_insert(MAX_SECONDS);
-            }
-            a.hook.get_or_insert(HOOK_SECONDS);
-        }
-        Kind::YtShort => {
-            a.preset.get_or_insert_with(|| "yt-short".into());
-            a.no_thumbnail = true;
-            if cut {
-                a.max_seconds.get_or_insert(YT_SHORT_SECONDS);
-            }
-        }
-    }
+    let a = kind_args(kind, args, &video);
+    let mods = job::prepare::mod_list(&loaded.replay.mods.acronyms);
     let r = job::render_loaded(loaded, &a, json, offline)?;
+    let stamp = library::stamp(&a, &mods, replay);
 
     let sidecar_path = dir.join("video.json");
     let sidecar: Value = serde_json::from_str(
@@ -325,6 +339,8 @@ fn make_loaded(
             "title": sidecar["map"]["title"],
             "note": "Check the song may be used: TikTok can mute or block copyrighted audio.",
         },
+        "render": stamp,
+        "source": library::source(replay, kind, args),
     });
     std::fs::write(&post_path, serde_json::to_vec_pretty(&post)?)
         .with_context(|| format!("writing {}", post_path.display()))?;

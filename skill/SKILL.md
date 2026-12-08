@@ -237,6 +237,17 @@ osr-render --json skin add ~/Downloads/<skin>.osk --name <short-name>
 - `osr-render --json doctor`: checks ffmpeg, the encoder, the GPU and the
   osu! API credentials, and
   prints the out/debug/skins/config folders.
+- `osr-render --json library [--stale] [--rerender]`: every template folder
+  in `out/` with `state` (`current`, `stale`, or `unknown` for folders made
+  before versioning) and `reasons` (look version went up, preset settings,
+  skin files or the replay changed). `--rerender` re-renders the out-of-date
+  ones with the flags saved in their post.json; folders whose `status` is
+  uploaded, drafted or posted are never touched. Old folders saved no flags:
+  render flags given to `library` are used for them (`--skin` defaults to the
+  one in their video.json). Ask before `--rerender`: it can take a long time.
+  post.json's `render` says what made the video (`version`, `commit`, `look`,
+  input hashes) and `source` how (`replay`, `template`, `args`).
+- `osr-render --version`: release and commit, e.g. `0.2.0 (fb91eb32f)`.
 
 ## Rules
 

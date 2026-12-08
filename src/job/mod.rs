@@ -7,7 +7,7 @@
 
 mod outputs;
 mod plan;
-mod prepare;
+pub mod prepare;
 mod run;
 
 use std::path::{Path, PathBuf};
