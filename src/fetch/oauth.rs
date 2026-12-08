@@ -2,7 +2,6 @@
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -19,11 +18,12 @@ pub(super) fn load_token<T: DeserializeOwned>(path: &Path) -> Option<T> {
 pub(super) fn save_token(path: &Path, token: &impl Serialize) -> Result<()> {
     std::fs::create_dir_all(path.parent().expect("token path has a parent"))?;
     let tmp = path.with_extension(format!("{}.tmp", random_string(16)?));
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&tmp)?;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    // Owner-only on Unix; Windows keeps the user profile's default ACL.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    let mut file = opts.open(&tmp)?;
     let result = (|| {
         file.write_all(&serde_json::to_vec_pretty(token)?)?;
         std::fs::rename(&tmp, path)?;
