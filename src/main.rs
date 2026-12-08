@@ -242,6 +242,13 @@ pub struct RenderArgs {
     /// shorts). Needs the result screen.
     #[arg(long, value_name = "SECONDS")]
     pub hook: Option<f64>,
+    /// Big pp / accuracy / FC / mods / stars text over the first ~2 s of the
+    /// play (preset `[edit] hook_text`; on for yt-short).
+    #[arg(long, conflicts_with = "no_hook_text")]
+    pub hook_text: bool,
+    /// No hook text, whatever the preset says.
+    #[arg(long)]
+    pub no_hook_text: bool,
     /// Face cam video to lay over the render (4:3 box: top-left on 9:16, left
     /// of the playfield on 16:9). Synced by matching its audio to the song,
     /// so the recording needs the game sound in it.
@@ -405,6 +412,7 @@ pub fn emit(json: bool, value: serde_json::Value, human: &str) {
 }
 
 /// A replay, its beatmap and whatever the osu! API (or a mirror) knows about both.
+#[derive(Clone)]
 pub struct Loaded {
     pub map: Beatmap,
     pub replay: Replay,

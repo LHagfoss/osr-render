@@ -5,6 +5,7 @@ pub mod cursor;
 pub mod difficulty;
 pub mod highlight;
 mod hiterror;
+pub mod hook;
 mod hud;
 pub mod intro;
 pub mod judge;
@@ -243,6 +244,8 @@ pub struct Scene {
     pub stars: Option<f64>,
     /// Pre-drawn result card layers (empty = no card).
     pub card: Vec<result::CardPart>,
+    /// Big headline numbers over the first seconds (`[edit] hook_text`).
+    pub hook: Option<hook::HookText>,
     /// Lazer scoring (accuracy includes slider ticks and tails).
     pub lazer: bool,
     pub skin: Option<SkinView>,
@@ -313,6 +316,7 @@ impl Scene {
             result: None,
             stars: None,
             card: Vec::new(),
+            hook: None,
             lazer,
             skin: None,
             look: Look::default(),
@@ -486,6 +490,7 @@ impl Scene {
         if into_result >= 0.0 {
             self.draw_result(&mut dl.sprites, t);
         }
+        self.draw_hook(&mut dl.sprites, hud_t);
         dl.mark_sprites(from);
         dl
     }

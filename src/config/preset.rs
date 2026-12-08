@@ -117,6 +117,8 @@ pub struct EditCfg {
     pub transitions: Option<bool>,
     /// Volume of the synthesized whoosh on each transition (0 = silent).
     pub transition_sound: Option<f32>,
+    /// Big pp / accuracy / FC / mods / stars text over the first ~2 s.
+    pub hook_text: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -191,7 +193,13 @@ impl Preset {
             hitsound_source,
             offset_ms
         );
-        merge_fields!(self.edit, parent.edit, transitions, transition_sound);
+        merge_fields!(
+            self.edit,
+            parent.edit,
+            transitions,
+            transition_sound,
+            hook_text
+        );
         if self.description.is_none() {
             self.description = parent.description.clone();
         }
@@ -250,6 +258,7 @@ pub fn builtin_default() -> Preset {
         edit: EditCfg {
             transitions: Some(false),
             transition_sound: Some(0.5),
+            hook_text: Some(false),
         },
     }
 }
@@ -290,7 +299,8 @@ fn builtin(name: &str) -> Option<Preset> {
         }),
         "yt-short" => Some(Preset {
             description: Some(
-                "YouTube Shorts: 1080x1920 60 fps, no intro or result screen, transitions".into(),
+                "YouTube Shorts: 1080x1920 60 fps, no intro or result screen, transitions, hook text"
+                    .into(),
             ),
             video: Video {
                 aspect: Some("9:16".into()),
@@ -307,6 +317,7 @@ fn builtin(name: &str) -> Option<Preset> {
             },
             edit: EditCfg {
                 transitions: Some(true),
+                hook_text: Some(true),
                 ..Default::default()
             },
             ..Default::default()
@@ -529,6 +540,7 @@ mod tests {
         assert_eq!((p.video.width, p.video.height), (Some(1080), Some(1920)));
         assert_eq!((p.video.fps, p.hud.intro_screen), (Some(60), Some(true)));
         assert_eq!(p.edit.transitions, Some(false));
+        assert_eq!(p.edit.hook_text, Some(false));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -545,6 +557,7 @@ mod tests {
             (p.edit.transitions, p.edit.transition_sound),
             (Some(true), Some(0.5))
         );
+        assert_eq!(p.edit.hook_text, Some(true));
         let _ = std::fs::remove_dir_all(&d);
     }
 
