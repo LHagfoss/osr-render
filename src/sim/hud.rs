@@ -82,7 +82,7 @@ impl Scene {
         }
     }
 
-    /// White text with a soft shadow; `h` in 768p units.
+    /// HUD text with a soft shadow. The style height is in 768p units.
     fn hud_text(&self, out: &mut Vec<Sprite>, s: &str, at: [f32; 2], mut style: Style) {
         style.h *= self.ui;
         let off = (style.h * 0.05).max(1.0);
