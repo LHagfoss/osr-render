@@ -7,6 +7,7 @@ edition = "2024"
 anyhow = "1.0.105"
 base64 = "0.22.1"
 bytemuck = { version = "1.25.2", features = ["derive"] }
+getrandom = "0.4.4"
 clap = { version = "4.6.10", features = ["derive"] }
 dirs = "7.0.0"
 fontdue = "0.9.5"
