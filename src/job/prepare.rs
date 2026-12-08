@@ -135,6 +135,12 @@ fn settings(args: &RenderArgs, mods: &[String]) -> Result<(String, Preset)> {
     if args.no_result {
         p.hud.result_screen = Some(false);
     }
+    if args.hook_text {
+        p.edit.hook_text = Some(true);
+    }
+    if args.no_hook_text {
+        p.edit.hook_text = Some(false);
+    }
     Ok((name, p))
 }
 

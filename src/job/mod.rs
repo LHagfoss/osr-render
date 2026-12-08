@@ -40,6 +40,13 @@ pub fn render_loaded(
         let human = "no misses or combo breaks in this replay; nothing to clip".to_string();
         return Ok(json!({ "ok": true, "clips": [], "online": prep.online, "human": human }));
     }
+    // The hook text over the start of the (single) video.
+    if prep.p.edit.hook_text.unwrap() && !plan.clips {
+        prep.scene.hook = Some(crate::sim::hook::HookText {
+            start: plan.jobs[0].1.start,
+            lines: crate::sim::hook::lines(&prep.shown),
+        });
+    }
     let done = run::run(&mut prep, &plan, &media, args, json)?;
     outputs::finish(&prep, &plan, &media, &done, args)
 }
