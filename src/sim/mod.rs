@@ -15,6 +15,7 @@ mod objects;
 pub mod playfield;
 pub mod pp;
 mod progress;
+pub mod pulse;
 pub mod result;
 pub mod score;
 pub mod stacking;
@@ -181,6 +182,8 @@ pub struct Look {
     pub cursor_size: f32,
     /// Prefer the beatmap's combo colours over the skin's.
     pub beatmap_colors: bool,
+    /// Zoom bump on each beat during kiai (`[edit] beat_pulse`).
+    pub beat_pulse: bool,
 }
 
 impl Default for Look {
@@ -201,6 +204,7 @@ impl Default for Look {
             result_ms: 0.0,
             cursor_size: 1.0,
             beatmap_colors: false,
+            beat_pulse: false,
         }
     }
 }
@@ -465,6 +469,7 @@ impl Scene {
             dl.sprites.push(bg);
             self.draw_outside_dim(&mut dl.sprites, t);
         }
+        let field_start = dl.sprites.len();
         // Later objects are drawn underneath earlier ones.
         for i in (0..self.map.objects.len()).rev() {
             self.draw_object(&mut dl, &mut from, i, t);
@@ -477,11 +482,21 @@ impl Scene {
         let result_hud = 1.0 - (into_result / 350.0).clamp(0.0, 1.0) as f32;
         let hud_alpha = self.intro_hud_alpha(hud_t) * result_hud;
         self.draw_judgements(&mut dl.sprites, t);
+        let field_end = dl.sprites.len();
         self.draw_hit_error(&mut dl.sprites, t, hud_alpha);
         self.draw_keys(&mut dl.sprites, hud_t, hud_alpha);
         self.draw_hud(&mut dl.sprites, hud_t, hud_alpha);
+        let cursor_start = dl.sprites.len();
         if hud_alpha > 0.0 {
             self.draw_cursor(&mut dl.sprites, t);
+        }
+        // Kiai beat pulse: objects, judgements and cursor, not the HUD.
+        let z = self.beat_zoom(t);
+        if z != 1.0 {
+            let c = self.pulse_center();
+            let cursor_end = dl.sprites.len();
+            pulse::zoom(&mut dl.sprites[field_start..field_end], c, z);
+            pulse::zoom(&mut dl.sprites[cursor_start..cursor_end], c, z);
         }
         self.draw_intro(&mut dl.sprites, t);
         if into_result >= 0.0 {
