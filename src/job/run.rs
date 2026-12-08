@@ -89,6 +89,9 @@ pub fn run(
     json: bool,
 ) -> Result<Rendered> {
     let (width, height, fps, rate) = (prep.width, prep.height, prep.fps, prep.rate);
+    if prep.p.video.low_priority.unwrap_or(false) {
+        video::lower_priority();
+    }
     let mut renderer = render::Renderer::new(render::Options {
         width,
         height,
@@ -196,7 +199,11 @@ pub fn run(
                 crate::facecam::overlay(path.clone(), *rect, *synced, range.start, rate, hook_s)
             }),
         };
-        let sum = video::render(scene, &mut renderer, path, &settings, range, hook, json)
+        let pace = video::Pace {
+            json,
+            max_realtime: p.video.max_realtime.unwrap_or(0.0).max(0.0),
+        };
+        let sum = video::render(scene, &mut renderer, path, &settings, range, hook, pace)
             .map_err(coded(4))?;
         drop(hitsound_track);
         total.frames += sum.frames;
