@@ -1,7 +1,8 @@
 //! Short-form transitions on finished RGBA frames (preset `[edit]`): the video
 //! cuts in with a zoom settling to 1x under a fading white flash, and
 //! ends with a slow push-in that fades to black. Only frames inside a
-//! transition are touched, on the CPU.
+//! transition are touched: on the GPU for NV12 output (`render::Post`),
+//! else on the CPU here.
 
 /// Length of the cut in at the start (s).
 pub const IN_S: f64 = 0.8;

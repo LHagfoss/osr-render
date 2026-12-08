@@ -99,6 +99,7 @@ pub fn run(
         background: prep.background.take(),
         skin_atlas: prep.atlas.take(),
         overlay: prep.overlay.take(),
+        nv12: true,
     })
     .map_err(coded(4))?;
     let p = &prep.p;
@@ -194,6 +195,7 @@ pub fn run(
             lead_s: hook.map_or(0.0, |h| h.frames as f64 / fps as f64),
             transitions: transitions.then_some(video_s),
             normalize: p.audio.normalize.unwrap(),
+            nv12: renderer.is_nv12(),
             facecam: media.cam.as_ref().map(|(path, rect, synced)| {
                 let hook_s = hook.map_or(0.0, |h| h.frames as f64 / fps as f64);
                 crate::facecam::overlay(path.clone(), *rect, *synced, range.start, rate, hook_s)
