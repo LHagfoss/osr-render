@@ -190,6 +190,13 @@ pub struct SamplePoint {
     pub index: u32,
 }
 
+/// An uninherited (red) timing point: beats fall every `beat_len` ms from `t`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BeatPoint {
+    pub t: f64,
+    pub beat_len: f64,
+}
+
 #[derive(Clone, Debug)]
 pub struct HitObject {
     pub t: f64,
@@ -255,6 +262,10 @@ pub struct Beatmap {
     pub combo_colors: Vec<[u8; 3]>,
     pub objects: Vec<HitObject>,
     pub sample_points: Vec<SamplePoint>,
+    /// Uninherited timing points, by time (for the beat pulse).
+    pub beats: Vec<BeatPoint>,
+    /// Kiai sections as `[start, end)` map times, by time.
+    pub kiai: Vec<[f64; 2]>,
 }
 
 impl Beatmap {
@@ -369,6 +380,23 @@ impl Beatmap {
         }
         let last_t = objects.iter().map(|o| o.end_t).fold(0.0, f64::max);
         let bpm = dominant_bpm(&map.control_points.timing_points, last_t);
+        let beats = map
+            .control_points
+            .timing_points
+            .iter()
+            .filter(|p| p.beat_len > 0.0)
+            .map(|p| BeatPoint {
+                t: p.time,
+                beat_len: p.beat_len,
+            })
+            .collect();
+        let effects: Vec<(f64, bool)> = map
+            .control_points
+            .effect_points
+            .iter()
+            .map(|e| (e.time, e.kiai))
+            .collect();
+        let kiai = kiai_ranges(&effects, last_t);
         Ok(Self {
             source: path.to_path_buf(),
             artist: map.artist,
@@ -390,6 +418,8 @@ impl Beatmap {
             combo_colors,
             objects,
             sample_points,
+            beats,
+            kiai,
         })
     }
 
@@ -444,6 +474,31 @@ impl Beatmap {
     }
 }
 
+/// Kiai sections from effect points `(time, kiai)`: each runs from a point
+/// that turns kiai on to the next that turns it off, or to `end`.
+fn kiai_ranges(effects: &[(f64, bool)], end: f64) -> Vec<[f64; 2]> {
+    let mut out = Vec::new();
+    let mut open: Option<f64> = None;
+    for &(t, kiai) in effects {
+        match (open, kiai) {
+            (None, true) => open = Some(t),
+            (Some(start), false) => {
+                if t > start {
+                    out.push([start, t]);
+                }
+                open = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(start) = open
+        && end > start
+    {
+        out.push([start, end]);
+    }
+    out
+}
+
 /// Dominant BPM: the uninherited timing point covering the longest span of the map.
 fn dominant_bpm(points: &[rosu_map::section::timing_points::TimingPoint], last_t: f64) -> f64 {
     if points.is_empty() {
@@ -472,6 +527,32 @@ fn dominant_bpm(points: &[rosu_map::section::timing_points::TimingPoint], last_t
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kiai_sections_from_effect_points() {
+        type Case<'a> = (&'a [(f64, bool)], Vec<[f64; 2]>);
+        let cases: [Case; 4] = [
+            (&[], vec![]),
+            (
+                &[(0.0, false), (1000.0, true), (5000.0, false)],
+                vec![[1000.0, 5000.0]],
+            ),
+            // Repeated "on" points keep one section; an open one ends at `end`.
+            (
+                &[
+                    (1000.0, true),
+                    (2000.0, true),
+                    (3000.0, false),
+                    (8000.0, true),
+                ],
+                vec![[1000.0, 3000.0], [8000.0, 9000.0]],
+            ),
+            (&[(9500.0, true)], vec![]),
+        ];
+        for (effects, want) in cases {
+            assert_eq!(kiai_ranges(effects, 9000.0), want);
+        }
+    }
 
     fn line() -> SliderPath {
         SliderPath {
