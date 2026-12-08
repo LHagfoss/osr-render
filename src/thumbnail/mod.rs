@@ -226,12 +226,12 @@ fn draw_part(c: &mut Canvas, part: Part, sum: &Summary, info: &Info) {
             let name = fit(&a.body, &sum.player, 24.0, 340.0);
             match info.player_rank {
                 Some(r) => {
-                    c.shadowed(&a.body, &name, [name_x, y + 21.0], 24.0, dim(0.95), -1);
+                    c.soft_shadowed(&a.body, &name, [name_x, y + 21.0], 24.0, dim(0.95), -1);
                     let rank = format!("#{}", grouped(r));
-                    c.shadowed(&a.body, &rank, [name_x, y + 43.0], 17.0, dim(0.7), -1);
+                    c.soft_shadowed(&a.body, &rank, [name_x, y + 43.0], 17.0, dim(0.7), -1);
                 }
                 None => {
-                    c.shadowed(
+                    c.soft_shadowed(
                         &a.body,
                         &name,
                         [name_x, y + size / 2.0 + 8.0],

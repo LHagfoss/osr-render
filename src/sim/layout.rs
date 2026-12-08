@@ -157,6 +157,19 @@ pub fn tiktok_covered(width: u32, height: u32) -> [[f32; 4]; 3] {
     ]
 }
 
+/// Where the 16:9 map card sits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MapCardPos {
+    /// Top centre, between the player badge and the score.
+    #[default]
+    TopCenter,
+    /// Top-left, with the player badge under it.
+    TopLeft,
+    /// Bottom-right, under the 300/100/50/miss row.
+    BottomRight,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
