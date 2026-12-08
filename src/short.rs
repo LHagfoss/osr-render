@@ -163,9 +163,22 @@ pub fn all(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Resul
         ))
         .map_err(coded(1));
     }
+    if !replay.exists() {
+        return Err(anyhow::anyhow!("replay not found: {}", replay.display())).map_err(coded(2));
+    }
+    // Parse and look up the play once; each template builds its own scene
+    // (resolution, HUD and skin come from its preset).
+    let loaded = crate::load(replay, args.beatmap.as_deref(), offline)?;
     let mut made = Vec::new();
     for kind in Kind::ALL {
-        made.push(make(replay, args, json, offline, kind)?);
+        made.push(make_loaded(
+            replay,
+            Some(loaded.clone()),
+            args,
+            json,
+            offline,
+            kind,
+        )?);
     }
     let human = made
         .iter()
@@ -182,6 +195,18 @@ pub fn make(
     offline: bool,
     kind: Kind,
 ) -> Result<Value> {
+    make_loaded(replay, None, args, json, offline, kind)
+}
+
+/// `make` with the replay and map already loaded (else loaded here).
+fn make_loaded(
+    replay: &Path,
+    loaded: Option<crate::Loaded>,
+    args: &RenderArgs,
+    json: bool,
+    offline: bool,
+    kind: Kind,
+) -> Result<Value> {
     if args.around_miss.is_some() || args.debug_frame.is_some() {
         return Err(anyhow::anyhow!(
             "short/video make one full video; use render for --around-miss or --debug-frame"
@@ -191,12 +216,13 @@ pub fn make(
     if !replay.exists() {
         return Err(anyhow::anyhow!("replay not found: {}", replay.display())).map_err(coded(2));
     }
-    let crate::Loaded {
-        map, replay: rep, ..
-    } = crate::load(replay, args.beatmap.as_deref(), offline)?;
+    let loaded = match loaded {
+        Some(l) => l,
+        None => crate::load(replay, args.beatmap.as_deref(), offline)?,
+    };
     let dir: PathBuf = args.output.clone().unwrap_or_else(|| {
         config::out_dir()
-            .join(play_folder(&map, &rep, replay))
+            .join(play_folder(&loaded.map, &loaded.replay, replay))
             .join(kind.out_dir())
     });
     let post_path = dir.join("post.json");
@@ -234,7 +260,7 @@ pub fn make(
             }
         }
     }
-    let r = job::render(replay, &a, json, offline)?;
+    let r = job::render_loaded(loaded, &a, json, offline)?;
 
     let sidecar_path = dir.join("video.json");
     let sidecar: Value = serde_json::from_str(

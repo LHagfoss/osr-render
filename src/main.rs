@@ -405,6 +405,7 @@ pub fn emit(json: bool, value: serde_json::Value, human: &str) {
 }
 
 /// A replay, its beatmap and whatever the osu! API (or a mirror) knows about both.
+#[derive(Clone)]
 pub struct Loaded {
     pub map: Beatmap,
     pub replay: Replay,
