@@ -82,26 +82,14 @@ impl Scene {
         }
     }
 
-    /// White text with a soft shadow; `h` in 768p units.
-    fn hud_text(
-        &self,
-        out: &mut Vec<Sprite>,
-        s: &str,
-        at: [f32; 2],
-        h: f32,
-        align: i32,
-        alpha: f32,
-    ) {
-        let h = h * self.ui;
-        let off = (h * 0.05).max(1.0);
-        let shadow = Style::new(h, [0.0, 0.0, 0.0, 0.55 * alpha], align);
+    /// HUD text with a soft shadow. The style height is in 768p units.
+    pub(super) fn hud_text(&self, out: &mut Vec<Sprite>, s: &str, at: [f32; 2], mut style: Style) {
+        style.h *= self.ui;
+        let off = (style.h * 0.05).max(1.0);
+        let shadow = Style::new(style.h, [0.0, 0.0, 0.0, 0.55 * style.color[3]], style.align);
         text::push(out, s, [at[0] + off, at[1] + off], shadow);
-        text::push(
-            out,
-            s,
-            at,
-            Style::new(h, [1.0, 1.0, 1.0, 0.95 * alpha], align),
-        );
+        style.color[3] *= 0.95;
+        text::push(out, s, at, style);
     }
 
     pub(super) fn draw_hud(&self, out: &mut Vec<Sprite>, t: f64, alpha: f32) {
@@ -132,9 +120,7 @@ impl Scene {
                 out,
                 &format!("{}x", cur.combo),
                 self.layout.combo,
-                h * pop,
-                -1,
-                alpha,
+                Style::new(h * pop, [1.0, 1.0, 1.0, alpha], -1),
             );
         }
         let [right, mut y] = self.layout.stats;
@@ -148,19 +134,23 @@ impl Scene {
                 out,
                 &text::grouped(shown),
                 [right, y + h * ui / 2.0],
-                h,
-                1,
-                alpha,
+                Style::new(h, [1.0, 1.0, 1.0, alpha], 1),
             );
             y += h * ui + 6.0 * ui;
         }
+        let mut accuracy_pie = None;
         if self.look.accuracy {
             let h = 22.0;
             let v = |i: usize| self.judgements.states[i].accuracy(self.lazer) * 100.0;
             let shown = text::smoothed(&self.event_t, 100.0, v, t, tau);
             let acc = format!("{shown:.2}%");
             let cy = y + h * ui / 2.0;
-            self.hud_text(out, &acc, [right, cy], h, 1, alpha);
+            self.hud_text(
+                out,
+                &acc,
+                [right, cy],
+                Style::new(h, [1.0, 1.0, 1.0, alpha], 1),
+            );
             let silver = self.mods.hidden || self.mods.flashlight;
             let rank = score::rank(cur.accuracy(self.lazer), cur.misses, silver);
             let rank = if n == 0 {
@@ -184,6 +174,10 @@ impl Scene {
                         0.0,
                     )
                 });
+            if self.layout.aspect == super::layout::Aspect::Landscape {
+                let rank_width = icon.as_ref().map_or(24.0 * ui, |icon| 2.0 * icon.half[0]);
+                accuracy_pie = Some([edge - rank_width - 15.0 * ui, cy]);
+            }
             if let Some(icon) = icon {
                 out.push(icon);
             } else {
@@ -197,18 +191,24 @@ impl Scene {
             }
             y += h * ui + 4.0 * ui;
         }
-        if self.look.pp && !self.pp.is_empty() {
+        if self.look.pp
+            && let Some(&(last_t, final_pp)) = self.pp.last()
+        {
             let h = 19.0;
-            let shown = text::smoothed(&self.pp_t, 0.0, |i| self.pp[i].1, t, tau);
+            let shown = if t >= last_t {
+                final_pp
+            } else {
+                text::smoothed(&self.pp_t, 0.0, |i| self.pp[i].1, t, tau)
+            };
             self.hud_text(
                 out,
                 &format!("{shown:.0}pp"),
                 [right, y + h * ui / 2.0],
-                h,
-                1,
-                alpha,
+                Style::new(h, [1.0, 1.0, 1.0, alpha], 1),
             );
+            y += (h + 4.0) * ui;
         }
+        self.draw_progress(out, t, alpha, y, accuracy_pie);
         // Portrait: map title block in the top band.
         if let Some([x, mut y]) = self.layout.info {
             let map = &self.map;
@@ -223,14 +223,19 @@ impl Scene {
                 diff.push_str(&format!("  +{}", self.mods.acronyms));
             }
             let lines = [
-                (map.title.clone(), 30.0),
-                (map.artist.clone(), 17.0),
-                (diff, 19.0),
-                (format!("mapped by {}", map.creator), 14.0),
+                (map.title.clone(), 30.0, 1.0),
+                (map.artist.clone(), 17.0, 0.82),
+                (diff, 19.0, 0.65),
+                (format!("mapped by {}", map.creator), 14.0, 0.48),
             ];
-            for (s, h) in lines {
+            for (s, h, grey) in lines {
                 let s = text::fit(&s, h * ui, max_w);
-                self.hud_text(out, &s, [x, y + h * ui / 2.0], h, -1, alpha);
+                self.hud_text(
+                    out,
+                    &s,
+                    [x, y + h * ui / 2.0],
+                    Style::new(h, [grey, grey, grey, alpha], -1),
+                );
                 y += h * ui * 1.25;
             }
         }

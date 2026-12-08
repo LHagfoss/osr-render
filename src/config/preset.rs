@@ -36,9 +36,29 @@ pub struct LookCfg {
     pub beatmap_colors: Option<bool>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum ProgressMode {
+    #[default]
+    Off,
+    Pie,
+    Bar,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum ProgressTime {
+    #[default]
+    Off,
+    Left,
+    Elapsed,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct HudCfg {
+    pub progress: Option<ProgressMode>,
+    pub progress_time: Option<ProgressTime>,
     pub combo: Option<bool>,
     pub accuracy: Option<bool>,
     pub pp: Option<bool>,
@@ -127,6 +147,8 @@ impl Preset {
         merge_fields!(
             self.hud,
             parent.hud,
+            progress,
+            progress_time,
             combo,
             accuracy,
             pp,
@@ -181,12 +203,14 @@ pub fn builtin_default() -> Preset {
             beatmap_colors: Some(false),
         },
         hud: HudCfg {
+            progress: Some(ProgressMode::Off),
+            progress_time: Some(ProgressTime::Left),
             combo: Some(true),
             accuracy: Some(true),
             pp: Some(true),
             judgements: Some(true),
             show_300: Some(true),
-            judgement_size: Some(0.7),
+            judgement_size: Some(crate::sim::Look::default().judgement_size),
             score: Some(true),
             keys: Some(true),
             hit_error: Some(true),
@@ -479,6 +503,7 @@ mod tests {
     fn tiktok_preset_is_portrait() {
         let d = tmp("tiktok");
         let mut p = resolve(&d, "tiktok").unwrap();
+        assert_eq!(p.hud.judgement_size, Some(0.5));
         p.video.apply_aspect().unwrap();
         assert_eq!((p.video.width, p.video.height), (Some(1080), Some(1920)));
         assert_eq!((p.video.fps, p.hud.intro_screen), (Some(60), Some(true)));

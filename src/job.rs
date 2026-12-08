@@ -7,6 +7,7 @@ use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
 use crate::config::preset::{self, Preset};
+use crate::config::preset::{ProgressMode, ProgressTime};
 use crate::sim::{Look, Scene, SkinView};
 use crate::{
     RenderArgs, audio, coded, config, default_name, encode, fetch, outputs, render, skin,
@@ -32,6 +33,8 @@ fn settings(args: &RenderArgs, mods: &[String]) -> Result<(String, Preset)> {
     l.background_dim = args.background_dim.or(l.background_dim);
     l.background_blur = args.background_blur.or(l.background_blur);
     l.parallax = args.parallax.or(l.parallax);
+    p.hud.progress = args.progress.or(p.hud.progress);
+    p.hud.progress_time = args.progress_time.or(p.hud.progress_time);
     p.hud.judgement_size = args.judgement_size.or(p.hud.judgement_size);
     if args.no_background {
         l.background = Some(false);
@@ -170,7 +173,7 @@ fn blur_background(img: image::DynamicImage, px: f32) -> image::RgbaImage {
 }
 
 /// Skin by name in `skins/`, or a folder path; "none" = built-in look.
-fn load_skin(name: &str) -> Result<Option<skin::Skin>> {
+fn load_skin(name: &str, score_font: bool) -> Result<Option<skin::Skin>> {
     if name.eq_ignore_ascii_case("none") || name.is_empty() {
         return Ok(None);
     }
@@ -187,7 +190,9 @@ fn load_skin(name: &str) -> Result<Option<skin::Skin>> {
         ))
         .map_err(coded(2));
     }
-    skin::Skin::load(&path).map(Some).map_err(coded(2))
+    skin::Skin::load(&path, score_font)
+        .map(Some)
+        .map_err(coded(2))
 }
 
 fn mod_list(acronyms: &str) -> Vec<String> {
@@ -238,7 +243,12 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
     }
     let (width, height) = (p.video.width.unwrap(), p.video.height.unwrap());
     let fps = p.video.fps.unwrap();
-    let mut skin = load_skin(p.look.skin.as_deref().unwrap_or("none"))?;
+    let progress = p.hud.progress.unwrap_or_default();
+    let progress_time = p.hud.progress_time.unwrap_or_default();
+    let mut skin = load_skin(
+        p.look.skin.as_deref().unwrap_or("none"),
+        progress != ProgressMode::Off && progress_time != ProgressTime::Off,
+    )?;
     let real_hidden = rep.mods.hidden;
     if args.no_hd_fade {
         rep.mods.hidden = false;
@@ -263,6 +273,11 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         Some(_) => Some(scene.use_facecam()),
         None => None,
     };
+    let multiplier = crate::sim::score::multiplier(&rep.mods, &rep.timestamp);
+    scene.score = crate::sim::score::timeline(&scene.judgements, rep.is_lazer, multiplier);
+    let mut final_sum = summary(&scene, &rep);
+    // osu!'s own pp for the play when known (pp formulas change over time).
+    let shown_pp = online.pp.or(final_sum.pp);
     let n = scene.map.objects.len();
     let pp_timeline = match crate::sim::pp::timeline(
         &scene.map.source,
@@ -271,6 +286,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         rep.is_lazer,
         n,
         &scene.judgements,
+        shown_pp,
     ) {
         Ok(t) => t,
         Err(e) => {
@@ -279,8 +295,6 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         }
     };
     scene.set_pp(pp_timeline);
-    let multiplier = crate::sim::score::multiplier(&rep.mods, &rep.timestamp);
-    scene.score = crate::sim::score::timeline(&scene.judgements, rep.is_lazer, multiplier);
     let mut intro_ms =
         if p.hud.intro_screen.unwrap() && args.start.is_none() && args.around_miss.is_none() {
             p.hud.intro_seconds.unwrap().max(0.0) as f64 * 1000.0
@@ -305,7 +319,6 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
     if cut.is_some() {
         intro_ms = 0.0;
     }
-    let mut final_sum = summary(&scene, &rep);
     // osu!'s own star rating (with mods) when known; rosu-pp can lag behind.
     if let Some(id) = online.beatmap_id {
         match fetch::api::attributes(
@@ -329,6 +342,8 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         pp: p.hud.pp.unwrap(),
         judgements: p.hud.judgements.unwrap(),
         show_300: p.hud.show_300.unwrap(),
+        progress,
+        progress_time,
         judgement_size: p.hud.judgement_size.unwrap().max(0.0),
         score: p.hud.score.unwrap(),
         keys: p.hud.keys.unwrap(),
@@ -380,9 +395,8 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         &thumbnail::mods::split(&final_sum.mods),
         offline,
     ));
-    // osu!'s own pp for the play when known (pp formulas change over time).
     let mut shown = final_sum.clone();
-    shown.pp = online.pp.or(shown.pp);
+    shown.pp = shown_pp;
     let card_info = assets.as_ref().map(|a| thumbnail::Info {
         artist: &scene.map.artist,
         title: &scene.map.title,

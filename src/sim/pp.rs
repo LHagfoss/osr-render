@@ -12,6 +12,7 @@ use super::judge::{EventKind, Hit, Judgements};
 /// `(time, pp)` after each object is fully judged, times non-decreasing.
 pub type Timeline = Vec<(f64, f64)>;
 
+/// Use the result screen’s pp for the last judgement when available.
 pub fn timeline(
     osu_file: &Path,
     legacy_mods: u32,
@@ -19,6 +20,7 @@ pub fn timeline(
     lazer: bool,
     objects: usize,
     j: &Judgements,
+    final_pp: Option<f64>,
 ) -> Result<Timeline> {
     let map = Beatmap::from_path(osu_file)
         .with_context(|| format!("reading {} for pp", osu_file.display()))?;
@@ -71,6 +73,9 @@ pub fn timeline(
         };
         out.push((last_t, attrs.pp));
     }
+    if let (Some((_, pp)), Some(final_pp)) = (out.last_mut(), final_pp) {
+        *pp = final_pp;
+    }
     Ok(out)
 }
 
@@ -114,4 +119,65 @@ pub fn final_pp(
     }
     let attrs = p.calculate();
     Ok((attrs.pp(), attrs.max_combo(), attrs.stars()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sim::judge::{Event, State};
+
+    #[test]
+    fn last_live_pp_matches_result_with_different_judgements() {
+        let map = std::env::temp_dir().join(format!("osr-final-pp-{}.osu", std::process::id()));
+        std::fs::write(
+            &map,
+            concat!(
+                "osu file format v14\n\n[General]\nMode:0\n\n",
+                "[Difficulty]\nCircleSize:4\nOverallDifficulty:8\n\n",
+                "[TimingPoints]\n0,500,4,2,1,100,1,0\n\n",
+                "[HitObjects]\n64,192,1000,1,0\n448,192,1200,1,0\n",
+            ),
+        )
+        .unwrap();
+        let j = Judgements {
+            events: vec![
+                Event {
+                    t: 1000.0,
+                    obj: 0,
+                    kind: EventKind::Object(Hit::Great),
+                    pos: Default::default(),
+                },
+                Event {
+                    t: 1200.0,
+                    obj: 1,
+                    kind: EventKind::Object(Hit::Ok),
+                    pos: Default::default(),
+                },
+            ],
+            states: vec![
+                State {
+                    max_combo: 1,
+                    ..Default::default()
+                },
+                State {
+                    max_combo: 2,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let counts = Counts {
+            n300: 2,
+            max_combo: 2,
+            ..Default::default()
+        };
+        let (result_pp, _, _) = final_pp(&map, 0, 1.0, true, &counts).unwrap();
+        let simulated = timeline(&map, 0, 1.0, true, 2, &j, None).unwrap();
+        let live = timeline(&map, 0, 1.0, true, 2, &j, Some(result_pp)).unwrap();
+        std::fs::remove_file(map).unwrap();
+
+        assert_eq!(live[..1], simulated[..1]);
+        assert_ne!(simulated.last(), live.last());
+        assert_eq!(live.last(), Some(&(1200.0, result_pp)));
+    }
 }

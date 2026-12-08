@@ -193,6 +193,12 @@ pub struct RenderArgs {
     /// Size of the 300/100/50/miss popups (1 = osu! size).
     #[arg(long)]
     pub judgement_size: Option<f32>,
+    /// Map progress indicator.
+    #[arg(long, value_enum)]
+    pub progress: Option<config::preset::ProgressMode>,
+    /// Progress time label: remaining time, elapsed / total, or off.
+    #[arg(long, value_enum)]
+    pub progress_time: Option<config::preset::ProgressTime>,
     /// Skip the animated map-stats intro before gameplay.
     #[arg(long)]
     pub no_intro: bool,
@@ -595,6 +601,7 @@ fn simulate(map: &Beatmap, r: &Replay) -> serde_json::Value {
         r.is_lazer,
         objects.len(),
         &j,
+        None,
     )
     .map(|t| t.last().map_or(0.0, |x| x.1));
     let mult = sim::score::multiplier(&r.mods, &r.timestamp);
@@ -782,7 +789,7 @@ fn skin_cmd(cmd: SkinCmd, json: bool) -> Result<()> {
             });
             std::fs::create_dir_all(&dir)?;
             let path = skin::install(&osk, &dir, &name).map_err(coded(2))?;
-            let loaded = skin::Skin::load(&path)?;
+            let loaded = skin::Skin::load(&path, false)?;
             let found = loaded.regions.iter().filter(|r| r.is_some()).count();
             emit(
                 json,

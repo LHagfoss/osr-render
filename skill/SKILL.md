@@ -146,6 +146,12 @@ stretch, see the short section; not with `--start/--end/--around-miss`),
 `--facecam-offset <s>` (see the short section), `--no-sidecar`, `--no-thumbnail`,
 `--debug-frame <ms|mid|obj:N|intro:MS|result:MS>` (one PNG into `debug/` instead of a
 video; `intro:2500` = 2.5 s into the intro, `result:2500` = 2.5 s into the result screen),
+`--progress pie|bar|off` and `--progress-time left|elapsed|off` override
+`[hud].progress` and `[hud].progress_time`. The indicator defaults to off.
+When enabled, the time label defaults to remaining time. `elapsed` shows
+elapsed / total. Both use rate-adjusted time from the first object's start
+to the last object's end, even in clips.
+
 `--safe-zones` (with `--debug-frame` on a 9:16 video: tints the areas TikTok's
 UI covers red, to check nothing important sits there), `--no-hd-fade`.
 
@@ -187,7 +193,7 @@ extends = "nomod"
 [video]  # aspect ("16:9" | "9:16"), width, height, fps, blur_samples, bitrate
 [look]   # skin, background, background_dim, background_blur, parallax, cursor_size, beatmap_colors
 [hud]    # combo, accuracy, pp, judgements, show_300, judgement_size, score, keys,
-         # hit_error, intro_screen, intro_seconds, result_screen, result_seconds
+         # hit_error, progress, progress_time, intro_screen, intro_seconds, result_screen, result_seconds
 [audio]  # music, music_volume, hitsounds, hitsound_volume, offset_ms
 [edit]   # transitions (zoom/flash cut in, fade out), transition_sound (whoosh volume, 0 = off)
 ```
