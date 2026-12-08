@@ -197,7 +197,7 @@ pub fn builtin_default() -> Preset {
             pp: Some(true),
             judgements: Some(true),
             show_300: Some(true),
-            judgement_size: Some(0.7),
+            judgement_size: Some(crate::sim::Look::default().judgement_size),
             score: Some(true),
             keys: Some(true),
             hit_error: Some(true),
@@ -461,6 +461,7 @@ mod tests {
     fn tiktok_preset_is_portrait() {
         let d = tmp("tiktok");
         let mut p = resolve(&d, "tiktok").unwrap();
+        assert_eq!(p.hud.judgement_size, Some(0.5));
         p.video.apply_aspect().unwrap();
         assert_eq!((p.video.width, p.video.height), (Some(1080), Some(1920)));
         assert_eq!((p.video.fps, p.hud.intro_screen), (Some(60), Some(true)));

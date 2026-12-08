@@ -1,6 +1,6 @@
 //! Map-relative HUD timing. Clip bounds and replay padding do not affect it.
 
-use super::{Scene, Sprite, keys::shape, kind, layout::Aspect};
+use super::{Scene, Sprite, keys::shape, kind, layout::Aspect, text::Style};
 use crate::{
     config::preset::{ProgressMode, ProgressTime},
     font,
@@ -129,8 +129,9 @@ impl Scene {
     }
 
     fn progress_label(&self, out: &mut Vec<Sprite>, label: &str, [mut x, y]: [f32; 2], alpha: f32) {
+        let label_style = Style::new(14.0, [1.0, 1.0, 1.0, alpha], 1);
         let Some(skin) = self.skin.as_ref() else {
-            self.hud_text(out, label, [x, y], 14.0, 1, alpha);
+            self.hud_text(out, label, [x, y], label_style);
             return;
         };
         let height = 14.0 * self.ui;
@@ -138,7 +139,7 @@ impl Scene {
             .filter_map(|slot| self.region(slot).map(|r| r.size[1]))
             .fold(0.0, f32::max);
         if digit_height <= 0.0 {
-            self.hud_text(out, label, [x, y], 14.0, 1, alpha);
+            self.hud_text(out, label, [x, y], label_style);
             return;
         }
         let scale = height / digit_height;
@@ -161,7 +162,7 @@ impl Scene {
             } else {
                 let mut buffer = [0; 4];
                 let text = glyph.encode_utf8(&mut buffer);
-                self.hud_text(out, text, [x, y], 14.0, 1, alpha);
+                self.hud_text(out, text, [x, y], label_style);
                 x -= font::get().width(text, height);
             }
         }
