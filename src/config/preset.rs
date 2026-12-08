@@ -87,6 +87,11 @@ pub struct HudCfg {
     /// bottom-right, under the 300/100/50/miss row. Portrait has its own
     /// title block.
     pub map_card: Option<bool>,
+    /// `top-center` (default), `top-left` (player badge under it) or
+    /// `bottom-right` (under the 300/100/50/miss row).
+    pub map_card_pos: Option<crate::sim::layout::MapCardPos>,
+    /// 16:9: soft dark gradients along the top and bottom edges behind the HUD.
+    pub edge_shade: Option<bool>,
     /// Animated map-stats intro before gameplay.
     pub intro_screen: Option<bool>,
     pub intro_seconds: Option<f32>,
@@ -182,6 +187,8 @@ impl Preset {
             keys,
             hit_error,
             map_card,
+            map_card_pos,
+            edge_shade,
             intro_screen,
             intro_seconds,
             result_screen,
@@ -248,6 +255,8 @@ pub fn builtin_default() -> Preset {
             keys: Some(true),
             hit_error: Some(true),
             map_card: Some(true),
+            map_card_pos: Some(Default::default()),
+            edge_shade: Some(true),
             intro_screen: Some(true),
             intro_seconds: Some(5.0),
             result_screen: Some(true),
@@ -257,7 +266,7 @@ pub fn builtin_default() -> Preset {
             music: Some(true),
             music_volume: Some(0.7),
             hitsounds: Some(true),
-            hitsound_volume: Some(0.3),
+            hitsound_volume: Some(0.45),
             hitsound_source: Some(HitsoundSource::Skin),
             offset_ms: Some(0.0),
             normalize: Some(false),

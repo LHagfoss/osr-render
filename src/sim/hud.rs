@@ -2,6 +2,7 @@
 //! rank, pp, the player badge and the running 300/100/50/miss) and the cursor.
 
 use super::judge::{EventKind, Hit};
+use super::layout::MapCardPos;
 use super::result::{Part, rank_display};
 use super::text::{self, Style};
 use super::{Scene, Sprite, cursor, kind, push_text, score};
@@ -85,9 +86,7 @@ impl Scene {
     /// HUD text with a soft shadow. The style height is in 768p units.
     pub(super) fn hud_text(&self, out: &mut Vec<Sprite>, s: &str, at: [f32; 2], mut style: Style) {
         style.h *= self.ui;
-        let off = (style.h * 0.05).max(1.0);
-        let shadow = Style::new(style.h, [0.0, 0.0, 0.0, 0.55 * style.color[3]], style.align);
-        text::push(out, s, [at[0] + off, at[1] + off], shadow);
+        soft_shadow(out, s, at, style.h, style.align, style.color[3]);
         style.color[3] *= 0.95;
         text::push(out, s, at, style);
     }
@@ -95,6 +94,9 @@ impl Scene {
     pub(super) fn draw_hud(&self, out: &mut Vec<Sprite>, t: f64, alpha: f32) {
         if alpha <= 0.0 {
             return;
+        }
+        if self.look.edge_shade && self.layout.map_card.is_some() {
+            self.draw_edge_shade(out, alpha);
         }
         let ui = self.ui;
         let rate = self.mods.clock_rate;
@@ -239,27 +241,67 @@ impl Scene {
                 y += h * ui * 1.25;
             }
         }
-        // Player avatar and name, top-left (pre-drawn into the overlay texture).
-        if let Some(c) = self.card.iter().find(|c| c.part == Part::Badge) {
-            out.push(super::result::overlay(c, c.center, 1.0, alpha));
-        }
-        // 16:9 map card bottom-right; the counts row sits on top of it.
+        // 16:9 map card: top-centre, top-left with the player badge under
+        // it, or bottom-right under the counts.
+        let ui = self.ui;
         let mut counts = self.layout.counts;
+        let mut badge_dy = 0.0;
         if self.look.map_card
-            && let Some(anchor) = self.layout.map_card
+            && let Some([right, bottom]) = self.layout.map_card
         {
-            let top = self.draw_map_card(out, anchor, alpha);
-            counts[1] = top - 6.0 * self.ui - 17.0 * self.ui / 2.0;
+            let m = self.width - right;
+            let [w, h] = self.map_card_size();
+            let top_left = match self.look.map_card_pos {
+                MapCardPos::TopLeft => [m, m],
+                MapCardPos::TopCenter => [(self.width - w) / 2.0, m],
+                MapCardPos::BottomRight => [right - w, bottom - h],
+            };
+            self.draw_map_card(out, top_left, alpha);
+            match self.look.map_card_pos {
+                MapCardPos::TopLeft => badge_dy = top_left[1] + h + 4.0 * ui,
+                MapCardPos::TopCenter => {}
+                MapCardPos::BottomRight => counts[1] = top_left[1] - 6.0 * ui - 17.0 * ui / 2.0,
+            }
+        }
+        // Player avatar and name, top-left (pre-drawn into the overlay
+        // texture), drawn a little smaller with its top-left corner kept.
+        if let Some(c) = self.card.iter().find(|c| c.part == Part::Badge) {
+            let k = BADGE_SCALE;
+            let center = [
+                c.center[0] - c.half[0] * (1.0 - k),
+                c.center[1] - c.half[1] * (1.0 - k) + badge_dy,
+            ];
+            out.push(super::result::overlay(c, center, k, alpha));
         }
         if self.look.keys {
             self.draw_counts(out, cur, counts, alpha);
         }
     }
 
-    /// Title, `[diff]  stars  +mods` and `artist - mapped by` in a soft
-    /// rounded panel whose bottom-right corner is `[right, bottom]`.
-    /// Returns the panel's top edge.
-    fn draw_map_card(&self, out: &mut Vec<Sprite>, [right, bottom]: [f32; 2], alpha: f32) -> f32 {
+    /// Soft dark gradients along the top and bottom edges, so the HUD reads
+    /// on bright backgrounds without boxes; darkest at the edge.
+    fn draw_edge_shade(&self, out: &mut Vec<Sprite>, alpha: f32) {
+        let (w, h) = (self.width, self.height);
+        for (depth, max_a, dir) in [(0.2 * h, 0.5, 1.0), (0.16 * h, 0.4, -1.0)] {
+            let y = if dir > 0.0 {
+                depth / 2.0
+            } else {
+                h - depth / 2.0
+            };
+            let mut s = super::keys::shape(
+                [w / 2.0, y],
+                [w / 2.0, depth / 2.0],
+                0.0,
+                0.0,
+                [0.0, 0.0, 0.0, max_a * alpha],
+            );
+            s.params[2] = dir;
+            out.push(s);
+        }
+    }
+
+    /// The map card's text lines: `(text, size, grey)`, already fitted.
+    fn map_card_lines(&self) -> Vec<(String, f32, f32)> {
         let ui = self.ui;
         let map = &self.map;
         let mut diff = format!("[{}]", map.version);
@@ -269,7 +311,11 @@ impl Scene {
         if !self.mods.acronyms.is_empty() {
             diff.push_str(&format!("  +{}", self.mods.acronyms));
         }
-        let lines = [
+        if let Some(pp) = self.ss_pp {
+            diff.push_str(&format!("  SS {pp:.0}pp"));
+        }
+        let max_w = self.width * 0.3;
+        [
             (map.title.clone(), 17.0, 1.0),
             (diff, 13.0, 0.78),
             (
@@ -277,52 +323,64 @@ impl Scene {
                 11.0,
                 0.55,
             ),
-        ];
-        let pad = 9.0 * ui;
-        let max_w = self.width * 0.3;
+        ]
+        .into_iter()
+        .map(|(s, h, grey)| (text::fit(&s, h * ui, max_w), h, grey))
+        .collect()
+    }
+
+    const CARD_PAD: f32 = 6.0;
+
+    /// Text block height (no trailing line gap).
+    fn map_card_inner_h(&self, lines: &[(String, f32, f32)]) -> f32 {
+        let ui = self.ui;
+        lines.iter().map(|(_, h, _)| h * ui * 1.25).sum::<f32>() - 0.25 * 11.0 * ui
+    }
+
+    /// `[w, h]` of the map card panel in output px.
+    fn map_card_size(&self) -> [f32; 2] {
+        let ui = self.ui;
+        let lines = self.map_card_lines();
         let f = font::get();
-        let fitted: Vec<(String, f32, f32)> = lines
-            .into_iter()
-            .map(|(s, h, grey)| (text::fit(&s, h * ui, max_w), h, grey))
-            .collect();
-        let text_w = fitted
+        let text_w = lines
             .iter()
             .map(|(s, h, _)| f.width(s, h * ui))
             .fold(0.0, f32::max);
-        let text_h: f32 = fitted.iter().map(|(_, h, _)| h * ui * 1.25).sum();
-        let inner_h = text_h - 0.25 * 11.0 * ui;
-        // The map's cover art, a square as tall as the text, left of it.
-        let cover = self.card.iter().find(|c| c.part == Part::MapCover);
-        let cover_w = cover.map_or(0.0, |_| inner_h + 10.0 * ui);
-        let (w, h) = (text_w + cover_w + 2.0 * pad, inner_h + 2.0 * pad);
-        let top = bottom - h;
-        out.push(super::keys::shape(
-            [right - w / 2.0, bottom - h / 2.0],
-            [w / 2.0, h / 2.0],
-            7.0 * ui,
-            0.0,
-            [0.0, 0.0, 0.0, 0.42 * alpha],
-        ));
-        if let Some(c) = cover {
-            let center = [right - w + pad + inner_h / 2.0, top + pad + inner_h / 2.0];
+        let inner_h = self.map_card_inner_h(&lines);
+        let has_cover = self.card.iter().any(|c| c.part == Part::MapCover);
+        let cover_w = if has_cover { inner_h + 8.0 * ui } else { 0.0 };
+        let pad = Self::CARD_PAD * ui;
+        [text_w + cover_w + 2.0 * pad, inner_h + 2.0 * pad]
+    }
+
+    /// Cover art, then left-aligned title, `[diff]  stars  +mods  SS pp` and
+    /// `artist - mapped by` in a soft rounded panel at `[left, top]`.
+    fn draw_map_card(&self, out: &mut Vec<Sprite>, [left, top]: [f32; 2], alpha: f32) {
+        let ui = self.ui;
+        let lines = self.map_card_lines();
+        let inner_h = self.map_card_inner_h(&lines);
+        let pad = Self::CARD_PAD * ui;
+        let mut x = left + pad;
+        if let Some(c) = self.card.iter().find(|c| c.part == Part::MapCover) {
+            let center = [x + inner_h / 2.0, top + pad + inner_h / 2.0];
             out.push(super::result::overlay(
                 c,
                 center,
                 inner_h / (2.0 * c.half[1]),
                 alpha,
             ));
+            x += inner_h + 8.0 * ui;
         }
         let mut y = top + pad;
-        for (s, lh, grey) in &fitted {
+        for (s, lh, grey) in &lines {
             self.hud_text(
                 out,
                 s,
-                [right - pad, y + lh * ui / 2.0],
-                Style::new(*lh, [*grey, *grey, *grey, alpha], 1),
+                [x, y + lh * ui / 2.0],
+                Style::new(*lh, [*grey, *grey, *grey, alpha], -1),
             );
             y += lh * ui * 1.25;
         }
-        top
     }
 
     /// Running 300/100/50/miss as one row ending at `[right, centre y]`.
@@ -340,9 +398,7 @@ impl Scene {
         for ((label, [r, g, b]), v) in JUDGEMENT_COLORS.iter().zip(counts).rev() {
             let dim = if v == 0 { 0.45 } else { 1.0 };
             let num = v.to_string();
-            let shadow = [0.0, 0.0, 0.0, 0.5 * alpha * dim];
-            let off = (nh * 0.05).max(1.0);
-            text::push(out, &num, [x + off, y + off], Style::new(nh, shadow, 1));
+            soft_shadow(out, &num, [x, y], nh, 1, alpha * dim);
             text::push(
                 out,
                 &num,
@@ -415,4 +471,38 @@ impl Scene {
             [1.0, 0.85, 0.4, 1.0],
         ));
     }
+}
+
+/// The player badge is drawn at this fraction of its pre-drawn size.
+const BADGE_SCALE: f32 = 0.78;
+
+/// A soft drop shadow for HUD text: the text in black spread in a small ring
+/// and nudged down, so it reads as a blur instead of a hard outline.
+pub(super) fn soft_shadow(
+    out: &mut Vec<Sprite>,
+    s: &str,
+    [x, y]: [f32; 2],
+    h: f32,
+    align: i32,
+    alpha: f32,
+) {
+    let r = (h * 0.07).max(1.0);
+    let dy = h * 0.05;
+    const N: usize = 8;
+    for i in 0..N {
+        let a = i as f32 * std::f32::consts::TAU / N as f32;
+        let at = [x + r * a.cos(), y + dy + r * a.sin()];
+        text::push(
+            out,
+            s,
+            at,
+            Style::new(h, [0.0, 0.0, 0.0, 0.09 * alpha], align),
+        );
+    }
+    text::push(
+        out,
+        s,
+        [x, y + dy],
+        Style::new(h, [0.0, 0.0, 0.0, 0.22 * alpha], align),
+    );
 }

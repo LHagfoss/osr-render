@@ -195,7 +195,7 @@ description = "..."
 extends = "nomod"
 [video]  # aspect ("16:9" | "9:16"), width, height, fps, blur_samples, bitrate
 [look]   # skin, background, background_dim, background_blur, parallax, cursor_size, beatmap_colors
-[hud]    # combo, accuracy, pp, judgements, show_300, judgement_size, score, keys, map_card (16:9 map card bottom-right),
+[hud]    # combo, accuracy, pp, judgements, show_300, judgement_size, score, keys, map_card (16:9 map card), map_card_pos (top-center|top-left|bottom-right), edge_shade (16:9 top/bottom gradients),
          # hit_error, progress, progress_time, intro_screen, intro_seconds, result_screen, result_seconds
 [audio]  # music, music_volume, hitsounds, hitsound_volume, hitsound_source (skin|map), offset_ms,
          # normalize (final mix to -14 LUFS, -1 dBTP; on for final, tiktok, yt-short)

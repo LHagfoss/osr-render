@@ -204,6 +204,13 @@ fn fs(in: VOut) -> @location(0) vec4<f32> {
             if in.params.y > 0.0 {
                 cov *= clamp(sd + in.params.y + 0.5, 0.0, 1.0);
             }
+            // params.z: vertical fade, +1 darkest at the top, -1 at the bottom
+            // (eased, for the soft edge shades).
+            if in.params.z != 0.0 {
+                let v = clamp(in.local.y / (2.0 * in.half.y) + 0.5, 0.0, 1.0);
+                let f = select(v, 1.0 - v, in.params.z > 0.0);
+                cov *= f * f;
+            }
         }
         default: {}
     }

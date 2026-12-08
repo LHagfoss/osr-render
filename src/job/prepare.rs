@@ -123,6 +123,7 @@ fn settings(args: &RenderArgs, mods: &[String]) -> Result<(String, Preset)> {
             &mut h.keys,
             &mut h.hit_error,
             &mut h.map_card,
+            &mut h.edge_shade,
             &mut h.intro_screen,
             &mut h.result_screen,
         ] {
@@ -371,6 +372,13 @@ pub fn prepare(loaded: Loaded, args: &RenderArgs, offline: bool) -> Result<Prepa
     let timing = plan::timing(&scene, &p, args)?;
     final_sum.stars = online_stars(&online, &rep, offline).or(final_sum.stars);
     scene.stars = final_sum.stars;
+    scene.ss_pp = crate::sim::pp::ss_pp(
+        &scene.map.source,
+        rep.mods.bits,
+        rep.mods.clock_rate,
+        rep.is_lazer,
+    )
+    .ok();
     if timing.result_ms > 0.0 {
         scene.result = Some(final_sum.clone());
     }
@@ -387,6 +395,8 @@ pub fn prepare(loaded: Loaded, args: &RenderArgs, offline: bool) -> Result<Prepa
         keys: p.hud.keys.unwrap(),
         hit_error: p.hud.hit_error.unwrap(),
         map_card: p.hud.map_card.unwrap_or(true),
+        map_card_pos: p.hud.map_card_pos.unwrap_or_default(),
+        edge_shade: p.hud.edge_shade.unwrap_or(true),
         intro_ms: timing.intro_ms,
         result_ms: timing.result_ms,
         cursor_size: p.look.cursor_size.unwrap(),

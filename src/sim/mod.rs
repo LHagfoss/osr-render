@@ -175,8 +175,11 @@ pub struct Look {
     pub keys: bool,
     /// Hit error bar with UR.
     pub hit_error: bool,
-    /// 16:9 map card bottom-right.
+    /// 16:9 map card.
     pub map_card: bool,
+    pub map_card_pos: layout::MapCardPos,
+    /// 16:9 dark gradients along the top and bottom edges.
+    pub edge_shade: bool,
     /// Length of the map-stats intro before gameplay (real ms); 0 = none.
     pub intro_ms: f64,
     /// Length of the result screen (real ms); 0 = none.
@@ -203,6 +206,8 @@ impl Default for Look {
             keys: true,
             hit_error: true,
             map_card: true,
+            map_card_pos: Default::default(),
+            edge_shade: true,
             intro_ms: 0.0,
             result_ms: 0.0,
             cursor_size: 1.0,
@@ -246,6 +251,8 @@ pub struct Scene {
     pub result: Option<result::Summary>,
     /// Star rating with mods (shown in the portrait top band).
     pub stars: Option<f64>,
+    /// pp for an SS on this map with these mods (the 16:9 map card).
+    pub ss_pp: Option<f64>,
     /// Pre-drawn result card layers (empty = no card).
     pub card: Vec<result::CardPart>,
     /// Big headline numbers over the first seconds (`[edit] hook_text`).
@@ -319,6 +326,7 @@ impl Scene {
             hit_errors: hiterror::HitErrors::default(),
             result: None,
             stars: None,
+            ss_pp: None,
             card: Vec::new(),
             hook: None,
             lazer,

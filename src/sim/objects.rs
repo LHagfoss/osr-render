@@ -13,6 +13,21 @@ const HIT_FADE: f64 = 240.0;
 const MISS_FADE: f64 = 100.0;
 /// How long a later reverse arrow takes to fade in (map ms).
 const REVERSE_FADE_IN_MS: f64 = 100.0;
+/// Reverse arrows are drawn a little see-through so they don't glare.
+const REVERSE_ALPHA: f32 = 0.82;
+/// How much bigger a reverse arrow is on the beat.
+const REVERSE_PULSE: f32 = 0.14;
+
+/// Reverse arrow scale `since` ms into its slider: a small kick on each beat
+/// (from the slider's start, which mappers put on the beat) easing back to 1.
+pub(super) fn reverse_pulse(since: f64, bpm: f64) -> f32 {
+    if bpm.is_nan() || bpm <= 0.0 || since < 0.0 {
+        return 1.0;
+    }
+    let beat = 60_000.0 / bpm;
+    let p = (since.rem_euclid(beat) / beat) as f32;
+    1.0 + REVERSE_PULSE * (1.0 - p).powi(3)
+}
 
 impl Scene {
     /// @1x skin pixels → output pixels for playfield objects (hitcircle.png is 128 px).
@@ -365,20 +380,19 @@ impl Scene {
             let since = t - (o.t + span_dur * s as f64);
             a * (since / REVERSE_FADE_IN_MS.min(span_dur / 2.0)).clamp(0.0, 1.0) as f32
         };
+        let a = a * REVERSE_ALPHA;
+        let pulse = reverse_pulse(t - o.t, self.map.bpm);
         let (at, toward) = ends[(s % 2) as usize];
         let dir = Vec2::new(toward.x - at.x, toward.y - at.y);
         let len = (dir.x * dir.x + dir.y * dir.y).sqrt().max(1e-3);
         let c = self.px(at);
         let rot = dir.y.atan2(dir.x);
-        match self.tex(tex::REVERSE, c, self.obj_scale(), [1.0, 1.0, 1.0, a], rot) {
+        let scale = self.obj_scale() * pulse;
+        match self.tex(tex::REVERSE, c, scale, [1.0, 1.0, 1.0, a], rot) {
             Some(sp) => out.push(sp),
             None => out.push(
-                Sprite::circle(kind::REVERSE, c, r * 0.6, [1.0, 1.0, 1.0, a]).with_params([
-                    dir.x / len,
-                    dir.y / len,
-                    0.0,
-                    0.0,
-                ]),
+                Sprite::circle(kind::REVERSE, c, r * 0.6 * pulse, [1.0, 1.0, 1.0, a])
+                    .with_params([dir.x / len, dir.y / len, 0.0, 0.0]),
             ),
         }
     }
@@ -419,4 +433,23 @@ fn follow_ring(c: [f32; 2], r: f32, fade: f32) -> [Sprite; 2] {
         super::keys::shape(c, [rr, rr], rr, outline, [1.0, 1.0, 1.0, a * fade])
     };
     [shape(0.0, 0.12), shape((r * 0.16).max(3.0), 0.9)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reverse_arrow_kicks_on_the_beat_and_settles() {
+        // 120 BPM: a beat every 500 ms.
+        for (since, want) in [
+            (0.0, 1.0 + REVERSE_PULSE),
+            (500.0, 1.0 + REVERSE_PULSE),
+            (250.0, 1.0 + REVERSE_PULSE * 0.125),
+            (-10.0, 1.0),
+        ] {
+            assert!((reverse_pulse(since, 120.0) - want).abs() < 1e-4, "{since}");
+        }
+        assert_eq!(reverse_pulse(100.0, 0.0), 1.0);
+    }
 }
