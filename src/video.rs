@@ -1,7 +1,7 @@
 //! The frame loop: sim → GPU → ffmpeg, with progress reporting.
 
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use serde_json::json;
@@ -40,6 +40,45 @@ impl Summary {
     }
 }
 
+/// How the frame loop runs, besides what it draws.
+#[derive(Clone, Copy)]
+pub struct Pace {
+    /// `--json` progress events instead of a progress line.
+    pub json: bool,
+    /// Render at most this many times realtime (0 = as fast as possible).
+    pub max_realtime: f64,
+}
+
+impl Pace {
+    /// When frame `done` (1-based) may be finished at the earliest, if capped.
+    fn due(&self, started: Instant, done: u64, fps: u32) -> Option<Instant> {
+        (self.max_realtime > 0.0).then(|| {
+            started + Duration::from_secs_f64(done as f64 / (fps as f64 * self.max_realtime))
+        })
+    }
+}
+
+/// Run below normal priority: macOS utility QoS for this thread (the frame
+/// loop) and nice 10 for the process, which ffmpeg inherits. Best effort.
+pub fn lower_priority() {
+    #[cfg(unix)]
+    {
+        unsafe extern "C" {
+            fn setpriority(which: i32, who: u32, prio: i32) -> i32;
+        }
+        // PRIO_PROCESS = 0, who = 0: this process.
+        unsafe { setpriority(0, 0, 10) };
+    }
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn pthread_set_qos_class_self_np(qos: u32, relative: i32) -> i32;
+        }
+        const QOS_CLASS_UTILITY: u32 = 0x11;
+        unsafe { pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0) };
+    }
+}
+
 /// Frames needed to cover `range` (one frame advances map time by 1000/fps * rate).
 pub fn frame_count(range: &Range, fps: u32, rate: f64) -> u64 {
     let step = 1000.0 / fps as f64 * rate;
@@ -53,8 +92,9 @@ pub fn render(
     settings: &Settings,
     range: &Range,
     hook: Option<Hook>,
-    json: bool,
+    pace: Pace,
 ) -> Result<Summary> {
+    let json = pace.json;
     let rate = scene.mods.clock_rate;
     // One video frame advances map time by 1000/fps * rate.
     let step = 1000.0 / settings.fps as f64 * rate;
@@ -87,6 +127,12 @@ pub fn render(
         };
         for f in renderer.submit(&subs)? {
             push(&mut enc, f)?;
+        }
+        if let Some(due) = pace.due(started, i + 1, settings.fps) {
+            let now = Instant::now();
+            if due > now {
+                std::thread::sleep(due - now);
+            }
         }
         if last_report.elapsed().as_secs_f64() >= 1.0 {
             last_report = Instant::now();
@@ -124,5 +170,30 @@ fn report(done: u64, total: u64, started: Instant, fps: u32, json: bool) {
             "\r  {:5.1}%  frame {done}/{total}  {rfps:.0} fps  {realtime:.2}x realtime   ",
             done as f64 / total as f64 * 100.0
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pace_spaces_frames_by_the_cap() {
+        let t0 = Instant::now();
+        let capped = Pace {
+            json: false,
+            max_realtime: 2.0,
+        };
+        // 60 fps at 2x realtime: 120 frames per second of wall time.
+        assert_eq!(capped.due(t0, 120, 60), Some(t0 + Duration::from_secs(1)));
+        assert_eq!(
+            capped.due(t0, 30, 60),
+            Some(t0 + Duration::from_millis(250))
+        );
+        let free = Pace {
+            json: false,
+            max_realtime: 0.0,
+        };
+        assert_eq!(free.due(t0, 120, 60), None);
     }
 }

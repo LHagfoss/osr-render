@@ -179,6 +179,12 @@ pub struct RenderArgs {
     /// Sub-frames blended per frame (1 = no motion blur).
     #[arg(long)]
     pub blur_samples: Option<u32>,
+    /// Render at most this many times realtime (0 = uncapped). Default from the preset (2).
+    #[arg(long, value_name = "X")]
+    pub max_realtime: Option<f64>,
+    /// As fast as the machine can: no speed cap, normal priority (loud fans).
+    #[arg(long)]
+    pub full_speed: bool,
     /// Render one frame to a PNG in debug/ and exit: map time in ms, "mid", "obj:<index>", "intro:<ms>" or "result:<ms>".
     #[arg(long)]
     pub debug_frame: Option<String>,

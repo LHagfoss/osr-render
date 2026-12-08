@@ -129,12 +129,12 @@ osr-render --json publish tiktok --status out/<play>/tiktok/   # uploaded → dr
 
 The user's presets: `nomod` (Aristia skin) and `dt` (Rafis HDDT skin). Built-in
 tiers: `preview` (720p30, no blur, fast), `default` (1080p60, 8x blur, no skin),
-`final` (16x blur, 40 Mbit/s) and `tiktok` (1080×1920, 9:16 phone layout).
+`final` (8x blur, 40 Mbit/s) and `tiktok` (1080×1920, 9:16 phone layout).
 
 ### Flags that override the preset for one run
 
 `--skin <name|path|none>`, `--aspect 16:9|9:16`, `--width`, `--height`, `--fps`, `--blur-samples N`,
-`--bitrate 20M`, `--background-dim 0..1`, `--background-blur <px>` (0 = sharp),
+`--bitrate 20M`, `--max-realtime X` (speed cap, 0 = uncapped; presets default to 2), `--full-speed` (no cap, normal priority), `--background-dim 0..1`, `--background-blur <px>` (0 = sharp),
 `--parallax <0..0.2>` (0 = off), `--judgement-size <x>`, `--no-intro` (skip the
 map-stats intro), `--intro-seconds <s>` (default 5), `--no-result` (skip the
 result screen), `--no-background`, `--no-audio`
@@ -193,7 +193,7 @@ back to the built-in `default`:
 ```toml
 description = "..."
 extends = "nomod"
-[video]  # aspect ("16:9" | "9:16"), width, height, fps, blur_samples, bitrate
+[video]  # aspect ("16:9" | "9:16"), width, height, fps, blur_samples, bitrate, max_realtime (0 = uncapped), low_priority
 [look]   # skin, background, background_dim, background_blur, parallax, cursor_size, beatmap_colors
 [hud]    # combo, accuracy, pp, judgements, show_300, judgement_size, score, keys, map_card (16:9 map card), map_card_pos (top-center|top-left|bottom-right), edge_shade (16:9 top/bottom gradients),
          # hit_error, progress, progress_time, intro_screen, intro_seconds, result_screen, result_seconds
@@ -272,7 +272,7 @@ osr-render --json publish youtube out/<play>/youtube-short/ out/<play>/youtube-v
 - Templates per replay: `short` (TikTok: hook, intro, result screen),
   `yt-short` (YouTube Short), `video` (normal YouTube video); `all` makes
   the three (no `-o`/`--preset`). Render flags (`--skin`, ...) apply to all.
-- `yt-short`: `yt-short` preset (9:16, 16x blur, no intro, no result
+- `yt-short`: `yt-short` preset (9:16, 8x blur, no intro, no result
   screen, `[edit] transitions`, `hook_text`, `beat_pulse`), the best stretch of at most 58 s
   (`--max-seconds` overrides; YouTube blocks a claimed Short over a
   minute), zoom-and-flash cut in with a whoosh, the play's pp, accuracy,
