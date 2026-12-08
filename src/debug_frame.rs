@@ -79,6 +79,7 @@ pub fn debug_png(
         background,
         skin_atlas: atlas,
         overlay,
+        nv12: false,
     })
     .map_err(coded(4))?;
     let list = scene.draw(t);

@@ -105,8 +105,12 @@ pub fn render(
     let mut last_report = Instant::now();
     // Frames handed to ffmpeg so far: the renderer returns them a little late.
     let mut pushed = 0u64;
+    let transitions = settings.transitions.is_some();
+    // NV12 frames get the transition on the GPU; RGBA ones here.
+    let gpu_post = renderer.is_nv12();
     let mut push = |enc: &mut Encoder, mut f: Vec<u8>| -> Result<()> {
-        if settings.transitions.is_some()
+        if transitions
+            && !gpu_post
             && let Some(l) = crate::edit::look(pushed, frames, settings.fps)
         {
             crate::edit::apply(&mut f, settings.width, settings.height, l);
@@ -125,7 +129,16 @@ pub fn render(
                     .collect()
             }
         };
-        for f in renderer.submit(&subs)? {
+        let post = transitions
+            .then(|| crate::edit::look(i, frames, settings.fps))
+            .flatten()
+            .filter(|_| gpu_post)
+            .map_or(crate::render::Post::NONE, |l| crate::render::Post {
+                zoom: l.zoom,
+                flash: l.flash,
+                black: l.black,
+            });
+        for f in renderer.submit(&subs, post)? {
             push(&mut enc, f)?;
         }
         if let Some(due) = pace.due(started, i + 1, settings.fps) {

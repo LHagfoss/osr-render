@@ -749,6 +749,7 @@ fn doctor(json: bool) -> Result<()> {
         background: None,
         skin_atlas: None,
         overlay: None,
+        nv12: false,
     })
     .map(|r| r.adapter_info);
     let value = json!({
