@@ -55,13 +55,13 @@ enum Cmd {
         #[command(flatten)]
         args: RenderArgs,
     },
-    /// TikTok-ready folder out/shorts/<score id>/: 9:16 video (tiktok preset), cover.jpg, caption.txt, post.json. -o sets the folder.
+    /// TikTok-ready folder out/<play>/tiktok/: 9:16 video (tiktok preset), cover.jpg, caption.txt, post.json. -o sets the folder.
     Short {
         replay: PathBuf,
         #[command(flatten)]
         args: RenderArgs,
     },
-    /// YouTube Shorts folder out/shorts-youtube/<score id>/: 9:16 (yt-short preset), straight into the best <= 58 s with transitions, no intro or result screen; cover.jpg, caption.txt, post.json. -o sets the folder.
+    /// YouTube Shorts folder out/<play>/youtube-short/: 9:16 (yt-short preset), straight into the best <= 58 s with transitions, no intro or result screen; cover.jpg, caption.txt, post.json. -o sets the folder.
     YtShort {
         replay: PathBuf,
         #[command(flatten)]
@@ -73,7 +73,7 @@ enum Cmd {
         #[command(flatten)]
         args: RenderArgs,
     },
-    /// YouTube video folder out/videos/<score id>/: the full play in 16:9 (final preset), video.jpg thumbnail, caption.txt, post.json. -o sets the folder.
+    /// YouTube video folder out/<play>/youtube-video/: the full play in 16:9 (final preset), video.jpg thumbnail, caption.txt, post.json. -o sets the folder.
     Video {
         replay: PathBuf,
         #[command(flatten)]
@@ -223,6 +223,9 @@ pub struct RenderArgs {
     /// Hitsound volume, 0 to 1.
     #[arg(long)]
     pub hitsound_volume: Option<f32>,
+    /// Hitsound samples from the skin (default) or the map's custom ones.
+    #[arg(long, value_enum)]
+    pub hitsounds_from: Option<config::preset::HitsoundSource>,
     /// Hide combo, accuracy, pp and judgements.
     #[arg(long)]
     pub no_hud: bool,

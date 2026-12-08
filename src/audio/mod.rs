@@ -31,6 +31,8 @@ impl Drop for TempWav {
 pub struct Sources<'a> {
     pub skin: Option<&'a Skin>,
     pub set_dir: Option<&'a Path>,
+    /// Use the beatmap's custom samples; off plays the skin's only.
+    pub map_samples: bool,
 }
 
 impl Sources<'_> {
@@ -44,13 +46,18 @@ impl Sources<'_> {
             .map(|e| e.path())
     }
 
-    /// `{bank}-{name}`: beatmap folder for custom indexes, then the skin.
+    /// `{bank}-{name}`: beatmap folder for custom indexes (map samples on),
+    /// then the skin.
     fn resolve(&self, s: &Sample) -> Option<PathBuf> {
         if s.file {
-            return self.find_in_set(&s.name);
+            if self.map_samples {
+                return self.find_in_set(&s.name);
+            }
+            // A custom file replaces the normal hit; the skin's stands in.
+            return self.skin?.sample(&format!("{}-hitnormal", s.bank.as_str()));
         }
         let stem = format!("{}-{}", s.bank.as_str(), s.name);
-        if s.index >= 1 {
+        if self.map_samples && s.index >= 1 {
             let suffix = if s.index > 1 {
                 s.index.to_string()
             } else {
@@ -293,5 +300,40 @@ mod tests {
         assert_eq!(u16::from_le_bytes([b[22], b[23]]), 2);
         assert_eq!(u32::from_le_bytes([b[40], b[41], b[42], b[43]]), 16);
         assert_eq!(b.len(), 44 + 16);
+    }
+
+    #[test]
+    fn skin_source_ignores_the_maps_samples() {
+        let dir = std::env::temp_dir().join(format!("osr-hs-src-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("soft-hitclap.wav"), b"").unwrap();
+        std::fs::write(dir.join("boom.wav"), b"").unwrap();
+        let custom = Sample {
+            bank: crate::parser::beatmap::Bank::Soft,
+            name: "hitclap".into(),
+            file: false,
+            index: 1,
+            volume: 100,
+        };
+        let file = Sample {
+            name: "boom.wav".into(),
+            file: true,
+            index: 0,
+            ..custom.clone()
+        };
+        let src = |map_samples| Sources {
+            skin: None,
+            set_dir: Some(&dir),
+            map_samples,
+        };
+        assert_eq!(
+            src(true).resolve(&custom),
+            Some(dir.join("soft-hitclap.wav"))
+        );
+        assert_eq!(src(true).resolve(&file), Some(dir.join("boom.wav")));
+        // No skin loaded: nothing at all, never the map's files.
+        assert_eq!(src(false).resolve(&custom), None);
+        assert_eq!(src(false).resolve(&file), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

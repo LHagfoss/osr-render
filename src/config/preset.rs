@@ -45,6 +45,17 @@ pub enum ProgressMode {
     Bar,
 }
 
+/// Where hitsounds come from.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum HitsoundSource {
+    /// The skin's samples only, like osu!'s "ignore beatmap hitsounds".
+    #[default]
+    Skin,
+    /// The beatmap's custom samples first, then the skin's.
+    Map,
+}
+
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum ProgressTime {
@@ -87,6 +98,8 @@ pub struct AudioCfg {
     pub music_volume: Option<f32>,
     pub hitsounds: Option<bool>,
     pub hitsound_volume: Option<f32>,
+    /// `skin` (default) or `map` (the beatmap's custom samples first).
+    pub hitsound_source: Option<HitsoundSource>,
     /// Shift the music (ms); positive plays it later relative to the picture.
     pub offset_ms: Option<f64>,
 }
@@ -170,6 +183,7 @@ impl Preset {
             music_volume,
             hitsounds,
             hitsound_volume,
+            hitsound_source,
             offset_ms
         );
         merge_fields!(self.edit, parent.edit, transitions, transition_sound);
@@ -224,6 +238,7 @@ pub fn builtin_default() -> Preset {
             music_volume: Some(0.7),
             hitsounds: Some(true),
             hitsound_volume: Some(0.3),
+            hitsound_source: Some(HitsoundSource::Skin),
             offset_ms: Some(0.0),
         },
         edit: EditCfg {

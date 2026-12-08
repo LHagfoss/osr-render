@@ -1,11 +1,12 @@
-//! One replay → upload-ready folders, one per template:
-//! - `short`: TikTok, `out/shorts/<id>/` (9:16 `tiktok` preset, 1 s result
-//!   hook, intro and result screen; cut to its best stretch past 10 min);
-//! - `yt-short`: YouTube Shorts, `out/shorts-youtube/<id>/` (9:16 `yt-short`
-//!   preset: straight into the best <= 58 s, no intro or result screen,
-//!   transitions);
-//! - `video`: a normal YouTube video, `out/videos/<id>/` (16:9 `final`, full
-//!   play with intro and result screen);
+//! One replay → one folder per play, `out/<Title> [<Diff>] +MODS - <player>
+//! (<score id>)/`, with a subfolder per template:
+//! - `short`: `tiktok/` (9:16 `tiktok` preset, 1 s result hook, intro and
+//!   result screen; cut to its best stretch past 10 min);
+//! - `yt-short`: `youtube-short/` (9:16 `yt-short` preset: straight into the
+//!   best <= 58 s, no intro or result screen, transitions; reuses the TikTok
+//!   cover when there is one);
+//! - `video`: `youtube-video/` (16:9 `final`, full play with intro and result
+//!   screen);
 //! - `all`: the three in a row.
 //!
 //! Each folder has `video.mp4`, `video.json` (sidecar), a cover, `caption.txt`
@@ -17,6 +18,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
+use crate::parser::beatmap::Beatmap;
 use crate::parser::replay::Replay;
 use crate::{RenderArgs, caption, coded, config, encode, job};
 
@@ -36,24 +38,50 @@ const YT_SHORT_SECONDS: f64 = 58.0;
 /// A YouTube Short's cover: this far into the video (mid-gameplay, HUD up).
 const YT_COVER_AT: f64 = 0.4;
 
-/// Folder name: the online score ID, else the replay file name.
-fn folder_id(online_id: Option<u64>, replay: &Path) -> String {
-    if let Some(id) = online_id {
-        return id.to_string();
-    }
-    let stem = replay
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "replay".into());
-    stem.chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
+/// The play's folder: `<Title> [<Diff>] +MODS - <player> (<score id>)`; the
+/// replay file name stands in for the ID of a local-only replay.
+fn play_folder(map: &Beatmap, rep: &Replay, replay: &Path) -> String {
+    let id = rep.online_id.map(|id| id.to_string()).unwrap_or_else(|| {
+        replay
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "replay".into())
+    });
+    folder_name(
+        &map.title,
+        &map.version,
+        &rep.mods.acronyms,
+        &rep.player,
+        &id,
+    )
+}
+
+fn folder_name(title: &str, version: &str, mods: &str, player: &str, id: &str) -> String {
+    let mods = if mods.is_empty() {
+        String::new()
+    } else {
+        format!(" +{mods}")
+    };
+    let name = format!(
+        "{} [{}]{mods} - {} ({id})",
+        title.trim(),
+        version.trim(),
+        player.trim()
+    );
+    let safe: String = name
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            c => c,
         })
-        .collect()
+        .collect();
+    // No trailing dots/spaces (Windows) and a sane length.
+    safe.chars()
+        .take(150)
+        .collect::<String>()
+        .trim_end_matches(['.', ' '])
+        .to_string()
 }
 
 fn template() -> Result<caption::Template> {
@@ -116,11 +144,12 @@ pub enum Kind {
 impl Kind {
     pub const ALL: [Kind; 3] = [Kind::TikTok, Kind::YtShort, Kind::Long];
 
+    /// Subfolder inside the play's folder.
     fn out_dir(self) -> &'static str {
         match self {
-            Kind::TikTok => "shorts",
-            Kind::YtShort => "shorts-youtube",
-            Kind::Long => "videos",
+            Kind::TikTok => "tiktok",
+            Kind::YtShort => "youtube-short",
+            Kind::Long => "youtube-video",
         }
     }
 }
@@ -162,11 +191,13 @@ pub fn make(
     if !replay.exists() {
         return Err(anyhow::anyhow!("replay not found: {}", replay.display())).map_err(coded(2));
     }
-    let rep = Replay::load(replay).map_err(coded(2))?;
+    let crate::Loaded {
+        map, replay: rep, ..
+    } = crate::load(replay, args.beatmap.as_deref(), offline)?;
     let dir: PathBuf = args.output.clone().unwrap_or_else(|| {
         config::out_dir()
+            .join(play_folder(&map, &rep, replay))
             .join(kind.out_dir())
-            .join(folder_id(rep.online_id, replay))
     });
     let post_path = dir.join("post.json");
     if let Ok(text) = std::fs::read_to_string(&post_path) {
@@ -222,14 +253,23 @@ pub fn make(
         // The hook is the finished result screen; without one, the end
         // (TikTok's result screen) or mid-gameplay (a YouTube Short has none).
         let cover = dir.join("cover.jpg");
-        let cover_at = if hook > 0.0 {
-            hook / 2.0
-        } else if kind == Kind::YtShort {
-            duration * YT_COVER_AT
+        // A Short has no result screen of its own: reuse the TikTok's.
+        let tiktok_cover = dir
+            .parent()
+            .map(|p| p.join(Kind::TikTok.out_dir()).join("cover.jpg"))
+            .filter(|p| kind == Kind::YtShort && p.is_file());
+        if let Some(src) = tiktok_cover {
+            std::fs::copy(&src, &cover).with_context(|| format!("copying {}", src.display()))?;
         } else {
-            (duration - COVER_FROM_END_S).max(0.0)
-        };
-        encode::frame_at(&video, cover_at, &cover).map_err(coded(4))?;
+            let cover_at = if hook > 0.0 {
+                hook / 2.0
+            } else if kind == Kind::YtShort {
+                duration * YT_COVER_AT
+            } else {
+                (duration - COVER_FROM_END_S).max(0.0)
+            };
+            encode::frame_at(&video, cover_at, &cover).map_err(coded(4))?;
+        }
         cover
     };
     let caption::Caption { text, hashtags } = caption::caption(&template()?, &sidecar);
@@ -281,11 +321,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn folder_falls_back_to_a_safe_file_name() {
-        assert_eq!(folder_id(Some(42), Path::new("/x/a.osr")), "42");
+    fn play_folder_names_the_map_player_and_score() {
         assert_eq!(
-            folder_id(None, Path::new("/x/my replay (1).osr")),
-            "my_replay__1_"
+            folder_name("flameflower", "Fatal (old)", "", "mrekk", "6802000933"),
+            "flameflower [Fatal (old)] - mrekk (6802000933)"
+        );
+        assert_eq!(
+            folder_name("A/B: C?", "Extra", "DTHD", "Lagos", "my replay"),
+            "A_B_ C_ [Extra] +DTHD - Lagos (my replay)"
         );
     }
 }

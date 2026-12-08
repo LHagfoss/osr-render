@@ -99,14 +99,14 @@ osr-render render replay.osr --debug-frame mid
 
 # A 9:16 TikTok folder (video, cover, caption), then send it to your TikTok drafts
 osr-render short replay.osr
-osr-render caption out/shorts/<id>           # redo the caption after changing [caption]
-osr-render publish tiktok out/shorts/<id>
+osr-render caption out/<play>/tiktok/           # redo the caption after changing [caption]
+osr-render publish tiktok out/<play>/tiktok/
 
 # YouTube: a Short (best part, under a minute) and the full play as a normal video
-osr-render yt-short replay.osr               # out/shorts-youtube/<id>/
-osr-render video replay.osr                  # out/videos/<id>/, 16:9, full map
+osr-render yt-short replay.osr               # out/<play>/youtube-short/
+osr-render video replay.osr                  # out/<play>/youtube-video/, 16:9, full map
 osr-render all replay.osr                    # TikTok short + yt-short + video
-osr-render publish youtube out/shorts-youtube/<id> out/videos/<id>
+osr-render publish youtube out/<play>/youtube-short/ out/<play>/youtube-video/
 ```
 
 Videos go to `out/<player> - <artist> - <title> [<diff>] +<mods>.mp4`, with a
@@ -246,7 +246,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for local checks and the pull request wor
    `YOUTUBE_CLIENT_SECRET` in `credentials.env`. Run
    `osr-render auth youtube` and approve access in your browser. The token
    is stored in `cache/youtube/token.json`.
-4. Run `osr-render publish youtube out/shorts/<id>` for a vertical Short
+4. Run `osr-render publish youtube out/<play>/youtube-short/` for a vertical Short
    up to three minutes long. The upload is private and uses the caption hook
    as the title, with the caption, map and score URLs, and hashtags in the
    description. [YouTube displays Shorts description URLs as plain text](https://support.google.com/youtube/answer/13748639). Change visibility in YouTube Studio when ready.
@@ -264,7 +264,7 @@ and opens with a zoom-and-flash cut and ends on a fade to black, each with
 a soft synthesized whoosh (preset `[edit] transitions`, `transition_sound`).
 `osr-render video`
 makes the full play as a normal 16:9 video (`final` preset) in
-`out/videos/<id>/`; it uploads without `#Shorts`, links as `watch?v=`, and
+`out/<play>/youtube-video/`; it uploads without `#Shorts`, links as `watch?v=`, and
 uses the 16:9 play card `video.jpg` as its thumbnail. A claim on a normal
 video usually only moves its ad revenue to the song's owner.
 

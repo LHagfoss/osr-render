@@ -1,12 +1,14 @@
 //! Short-form transitions on finished RGBA frames (preset `[edit]`): the video
-//! cuts in with a quick zoom settling to 1x under a fading white flash, and
+//! cuts in with a zoom settling to 1x under a fading white flash, and
 //! ends with a slow push-in that fades to black. Only frames inside a
 //! transition are touched, on the CPU.
 
 /// Length of the cut in at the start (s).
-pub const IN_S: f64 = 0.45;
+pub const IN_S: f64 = 0.8;
 /// Length of the fade out at the end (s).
 pub const OUT_S: f64 = 0.6;
+/// Extra scale on the first frame of the cut in.
+const IN_ZOOM: f64 = 0.18;
 /// How long the white flash lasts (s).
 const FLASH_S: f64 = 0.22;
 
@@ -42,7 +44,7 @@ pub fn look(i: u64, total: u64, fps: u32) -> Option<Look> {
         let ease_out = 1.0 - (1.0 - p).powi(3);
         let flash = (1.0 - t / FLASH_S).max(0.0).powi(2) * 0.45;
         return Some(Look {
-            zoom: (1.0 + 0.12 * (1.0 - ease_out)) as f32,
+            zoom: (1.0 + IN_ZOOM * (1.0 - ease_out)) as f32,
             flash: flash as f32,
             black: 0.0,
         });
@@ -93,12 +95,12 @@ mod tests {
     #[test]
     fn starts_zoomed_with_a_flash_and_settles() {
         let first = look(0, 600, 60).unwrap();
-        assert!((first.zoom - 1.12).abs() < 1e-6 && (first.flash - 0.45).abs() < 1e-6);
+        assert!((first.zoom - 1.18).abs() < 1e-6 && (first.flash - 0.45).abs() < 1e-6);
         // Past the flash, still settling.
-        let mid = look(15, 600, 60).unwrap();
+        let mid = look(30, 600, 60).unwrap();
         assert_eq!(mid.flash, 0.0);
-        assert!(mid.zoom > 1.0 && mid.zoom < 1.02);
-        assert_eq!(look(30, 600, 60), None);
+        assert!(mid.zoom > 1.0 && mid.zoom < 1.01);
+        assert_eq!(look(48, 600, 60), None);
         assert_eq!(look(300, 600, 60), None);
     }
 
