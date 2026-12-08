@@ -90,6 +90,8 @@ pub struct Settings {
     pub transitions: Option<f64>,
     /// Normalize the final mix to `LOUDNESS_LUFS` with a `TRUE_PEAK_DB` ceiling.
     pub normalize: bool,
+    /// Frames arrive as NV12 (converted on the GPU) instead of RGBA.
+    pub nv12: bool,
 }
 
 /// Integrated loudness target of `normalize` (what YouTube and TikTok play at).
@@ -128,13 +130,30 @@ pub fn ffmpeg_args(out: &Path, s: &Settings) -> Vec<String> {
         "-f",
         "rawvideo",
         "-pix_fmt",
-        "rgba",
+        if s.nv12 { "nv12" } else { "rgba" },
         "-s",
     ]
     .iter()
     .map(|s| s.to_string())
     .collect();
     a.push(format!("{}x{}", s.width, s.height));
+    if s.nv12 {
+        // Say what the GPU wrote, so ffmpeg passes the frames straight to the
+        // encoder instead of converting an untagged input to the BT.709 output.
+        a.extend(
+            [
+                "-color_range",
+                "tv",
+                "-colorspace",
+                "bt709",
+                "-color_primaries",
+                "bt709",
+                "-color_trc",
+                "bt709",
+            ]
+            .map(String::from),
+        );
+    }
     a.extend([
         "-framerate".into(),
         s.fps.to_string(),
@@ -282,7 +301,8 @@ pub fn ffmpeg_args(out: &Path, s: &Settings) -> Vec<String> {
     a.extend(
         [
             "-pix_fmt",
-            "yuv420p",
+            // Same 4:2:0 either way; NV12 in, NV12 out skips a conversion.
+            if s.nv12 { "nv12" } else { "yuv420p" },
             "-colorspace",
             "bt709",
             "-color_primaries",
@@ -420,6 +440,7 @@ mod tests {
             facecam: None,
             transitions: None,
             normalize: false,
+            nv12: false,
         };
         let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
         assert!(a.contains("-ss 1.500 -i a.mp3"), "{a}");
@@ -459,6 +480,7 @@ mod tests {
             facecam: None,
             transitions: None,
             normalize: false,
+            nv12: false,
         };
         let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
         assert!(a.contains("-i a.mp3 -i h.wav"), "{a}");
@@ -502,6 +524,7 @@ mod tests {
             facecam: None,
             transitions: None,
             normalize: true,
+            nv12: false,
         };
         let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
         assert!(
@@ -536,6 +559,7 @@ mod tests {
             }),
             transitions: None,
             normalize: false,
+            nv12: false,
         };
         let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
         assert!(a.contains("-i h.wav -ss 12.500 -i cam.mp4"), "{a}");
@@ -572,6 +596,7 @@ mod tests {
             facecam: None,
             transitions: None,
             normalize: false,
+            nv12: false,
         };
         let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
         assert!(
