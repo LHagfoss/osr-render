@@ -197,9 +197,15 @@ impl Scene {
             }
             y += h * ui + 4.0 * ui;
         }
-        if self.look.pp && !self.pp.is_empty() {
+        if self.look.pp
+            && let Some(&(last_t, final_pp)) = self.pp.last()
+        {
             let h = 19.0;
-            let shown = text::smoothed(&self.pp_t, 0.0, |i| self.pp[i].1, t, tau);
+            let shown = if t >= last_t {
+                final_pp
+            } else {
+                text::smoothed(&self.pp_t, 0.0, |i| self.pp[i].1, t, tau)
+            };
             self.hud_text(
                 out,
                 &format!("{shown:.0}pp"),
