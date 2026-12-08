@@ -20,11 +20,13 @@ fn settings(args: &RenderArgs, mods: &[String]) -> Result<(String, Preset)> {
     let name = preset::choose(&cfg, args.preset.as_deref(), mods);
     let mut p = preset::resolve(&dir, &name).map_err(coded(2))?;
     let v = &mut p.video;
+    v.aspect = args.aspect.clone().or(v.aspect.take());
     v.width = args.width.or(v.width);
     v.height = args.height.or(v.height);
     v.fps = args.fps.or(v.fps);
     v.blur_samples = args.blur_samples.or(v.blur_samples);
     v.bitrate = args.bitrate.clone().or(v.bitrate.take());
+    v.apply_aspect().map_err(coded(1))?;
     let l = &mut p.look;
     l.skin = args.skin.clone().or(l.skin.take());
     l.background_dim = args.background_dim.or(l.background_dim);
@@ -54,10 +56,15 @@ fn settings(args: &RenderArgs, mods: &[String]) -> Result<(String, Preset)> {
             &mut h.score,
             &mut h.keys,
             &mut h.hit_error,
+            &mut h.intro_screen,
             &mut h.result_screen,
         ] {
             *f = Some(false);
         }
+    }
+    p.hud.intro_seconds = args.intro_seconds.or(p.hud.intro_seconds);
+    if args.no_intro {
+        p.hud.intro_screen = Some(false);
     }
     if args.no_result {
         p.hud.result_screen = Some(false);
@@ -191,6 +198,24 @@ fn mod_list(acronyms: &str) -> Vec<String> {
         .collect()
 }
 
+/// Pick the song position (ms) for the muffled intro audio: the mapper's
+/// `PreviewTime` when set and not too close to the end, else ~45% into the map.
+fn intro_preview_ms(
+    map: &crate::parser::Beatmap,
+    gameplay_start: f64,
+    duration_s: f64,
+    rate: f64,
+) -> f64 {
+    let map_end = map.objects.iter().map(|o| o.end_t).fold(0.0, f64::max);
+    let need_ms = duration_s * 1000.0 * rate;
+    let max_start = (map_end - need_ms).max(0.0);
+    if map.preview_time > 0 && (map.preview_time as f64) < max_start {
+        map.preview_time as f64
+    } else {
+        (gameplay_start + map.length_ms() * 0.45).clamp(0.0, max_start)
+    }
+}
+
 pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Result<Value> {
     let crate::Loaded {
         map,
@@ -199,6 +224,14 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         ..
     } = crate::load(replay, args.beatmap.as_deref(), offline)?;
     let (preset_name, p) = settings(args, &mod_list(&rep.mods.acronyms))?;
+    if args.max_seconds.is_some()
+        && (args.start.is_some() || args.end.is_some() || args.around_miss.is_some())
+    {
+        return Err(anyhow::anyhow!(
+            "--max-seconds picks its own range; drop --start/--end/--around-miss"
+        ))
+        .map_err(coded(1));
+    }
     // The HUD font; cached once, read by `font::get` (Arial if this fails).
     if let Err(e) = fetch::ui_font(crate::font::HUD_WEIGHT, offline) {
         eprintln!("warning: HUD font: {e:#}");
@@ -223,6 +256,13 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         width,
         height,
     );
+    let cam_rect = match &args.facecam {
+        Some(cam) if !cam.exists() => {
+            return Err(anyhow::anyhow!("face cam not found: {}", cam.display())).map_err(coded(2));
+        }
+        Some(_) => Some(scene.use_facecam()),
+        None => None,
+    };
     let n = scene.map.objects.len();
     let pp_timeline = match crate::sim::pp::timeline(
         &scene.map.source,
@@ -241,11 +281,30 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
     scene.set_pp(pp_timeline);
     let multiplier = crate::sim::score::multiplier(&rep.mods, &rep.timestamp);
     scene.score = crate::sim::score::timeline(&scene.judgements, rep.is_lazer, multiplier);
+    let mut intro_ms =
+        if p.hud.intro_screen.unwrap() && args.start.is_none() && args.around_miss.is_none() {
+            p.hud.intro_seconds.unwrap().max(0.0) as f64 * 1000.0
+        } else {
+            0.0
+        };
     let result_ms = if p.hud.result_screen.unwrap() {
         p.hud.result_seconds.unwrap().max(0.0) as f64 * 1000.0
     } else {
         0.0
     };
+    let mut hook_s = args.hook.unwrap_or(0.0).max(0.0);
+    if hook_s > 0.0 && result_ms <= 0.0 {
+        eprintln!("warning: --hook needs the result screen; no hook");
+        hook_s = 0.0;
+    }
+    let cut = match args.max_seconds {
+        Some(max) => crate::sim::highlight::plan(&scene, max, hook_s, intro_ms, result_ms)
+            .map_err(coded(1))?,
+        None => None,
+    };
+    if cut.is_some() {
+        intro_ms = 0.0;
+    }
     let mut final_sum = summary(&scene, &rep);
     // osu!'s own star rating (with mods) when known; rosu-pp can lag behind.
     if let Some(id) = online.beatmap_id {
@@ -260,6 +319,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
             Err(e) => eprintln!("warning: star rating lookup: {e:#}"),
         }
     }
+    scene.stars = final_sum.stars;
     if result_ms > 0.0 {
         scene.result = Some(final_sum.clone());
     }
@@ -273,6 +333,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         score: p.hud.score.unwrap(),
         keys: p.hud.keys.unwrap(),
         hit_error: p.hud.hit_error.unwrap(),
+        intro_ms,
         result_ms,
         cursor_size: p.look.cursor_size.unwrap(),
         beatmap_colors: p.look.beatmap_colors.unwrap(),
@@ -286,7 +347,8 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
 
     let want_music = p.audio.music.unwrap() && args.debug_frame.is_none();
     let want_bg = p.look.background.unwrap();
-    let set_dir = if want_music || want_bg || p.audio.hitsounds.unwrap() {
+    let cam_sync = args.facecam.is_some() && args.facecam_offset.is_none();
+    let set_dir = if want_music || want_bg || p.audio.hitsounds.unwrap() || cam_sync {
         match fetch::beatmapset(scene.map.beatmap_set_id, offline) {
             Ok(d) => Some(d),
             Err(e) => {
@@ -310,9 +372,10 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
     scene.background_dim = p.look.background_dim.unwrap().clamp(0.0, 1.0);
     scene.parallax = p.look.parallax.unwrap().clamp(0.0, 0.2);
 
-    // The play card: the thumbnail, the result screen's layers and the HUD's
-    // player badge.
+    // The play card: the thumbnail, the result screen's layers, the map-stats
+    // intro layers and the HUD's player badge.
     let want_thumb = !args.no_thumbnail && args.debug_frame.is_none();
+    let want_cover = want_thumb || intro_ms > 0.0;
     let assets = Some(thumbnail::Assets::load(
         &thumbnail::mods::split(&final_sum.mods),
         offline,
@@ -324,7 +387,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         artist: &scene.map.artist,
         title: &scene.map.title,
         version: &scene.map.version,
-        background: want_thumb
+        background: want_cover
             .then(|| {
                 set_dir
                     .as_deref()
@@ -335,11 +398,36 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
             .flatten(),
         avatar: outputs::online_image(online.avatar_url.as_deref(), offline),
         map_rank: online.global_rank,
+        player_rank: online.player_rank,
         clock_rate: scene.mods.clock_rate,
         assets: a,
     });
+    let intro_info = (intro_ms > 0.0).then(|| {
+        let a = assets.as_ref().unwrap();
+        let bg = card_info.as_ref().and_then(|i| i.background.as_ref());
+        thumbnail::intro::IntroInfo {
+            artist: &scene.map.artist,
+            title: &scene.map.title,
+            version: &scene.map.version,
+            creator: online.mapper.as_deref().unwrap_or(&scene.map.creator),
+            status: online.status.as_deref(),
+            stars: final_sum.stars.or(online.stars),
+            playcount: online.playcount,
+            cs: scene.map.cs,
+            ar: crate::sim::difficulty::effective_ar(scene.map.ar, rate),
+            od: crate::sim::difficulty::effective_od(scene.map.od, rate),
+            hp: scene.map.hp,
+            bpm: scene.map.bpm * rate,
+            length_ms: scene.map.length_ms() / rate,
+            objects: scene.map.objects.len(),
+            mods: &rep.mods.acronyms,
+            clock_rate: rate,
+            background: bg,
+            assets: a,
+        }
+    });
     let overlay = card_info.as_ref().map(|info| {
-        let (img, parts) = thumbnail::card::build(&shown, info, width, height);
+        let (img, parts) = thumbnail::card::build(&shown, info, intro_info.as_ref(), width, height);
         scene.card = parts;
         img
     });
@@ -354,7 +442,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
     });
 
     if let Some(at) = &args.debug_frame {
-        return debug_png(
+        return crate::debug_frame::debug_png(
             &scene,
             at,
             width,
@@ -364,6 +452,8 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
             overlay,
             args.output.clone(),
             &preset_name,
+            args.safe_zones,
+            cam_rect,
         );
     }
 
@@ -382,10 +472,37 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
             found
         }),
     };
+    let cam = match (&args.facecam, cam_rect) {
+        (Some(path), Some(rect)) => {
+            let song = args.audio.clone().or_else(|| {
+                set_dir
+                    .as_deref()
+                    .and_then(|d| fetch::find_in_set(d, &scene.map.audio_file))
+            });
+            let synced = crate::facecam::sync(path, args.facecam_offset, song.as_deref(), &scene)
+                .map_err(coded(1))?;
+            Some((path.clone(), rect, synced))
+        }
+        _ => None,
+    };
     let (auto_start, auto_end) = scene.time_range();
-    let full = video::Range {
-        start: args.start.unwrap_or(auto_start),
-        end: args.end.unwrap_or(auto_end),
+    let full = match cut {
+        Some(c) => video::Range {
+            start: c.start,
+            end: if c.finish { auto_end } else { c.end },
+        },
+        None => video::Range {
+            start: args.start.unwrap_or(auto_start),
+            end: args.end.unwrap_or(auto_end),
+        },
+    };
+    // The hook: the result screen frozen once every layer is in.
+    let hook = match scene.result_start() {
+        Some(rs) if hook_s > 0.0 => Some(video::Hook {
+            t: rs + (result_ms - 2500.0).max(0.0) * rate,
+            frames: (hook_s * fps as f64).round() as u64,
+        }),
+        _ => None,
     };
     let misses = scene.judgements.miss_times();
     // (output, range) per video: the whole replay, or one clip per miss.
@@ -448,6 +565,20 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         } else {
             None
         };
+        let audio_intro = (intro_ms > 0.0).then(|| encode::IntroAudio {
+            duration_s: intro_ms / 1000.0,
+            preview_ms: intro_preview_ms(
+                &scene.map,
+                scene.gameplay_start(),
+                intro_ms / 1000.0,
+                rate,
+            ),
+        });
+        let audio_start = if audio_intro.is_some() {
+            scene.gameplay_start() - p.audio.offset_ms.unwrap()
+        } else {
+            range.start - p.audio.offset_ms.unwrap()
+        };
         let settings = encode::Settings {
             width,
             height,
@@ -456,15 +587,21 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
             bitrate: p.video.bitrate.clone().unwrap(),
             audio: music.clone().map(|path| encode::Audio {
                 path,
-                start_ms: range.start - p.audio.offset_ms.unwrap(),
+                start_ms: audio_start,
                 rate,
                 volume: p.audio.music_volume.unwrap() as f64,
+                intro: audio_intro,
             }),
             hitsounds: hitsound_track.as_ref().map(|w| w.0.clone()),
             log_dir: config::debug_dir(),
+            lead_s: hook.map_or(0.0, |h| h.frames as f64 / fps as f64),
+            facecam: cam.as_ref().map(|(path, rect, synced)| {
+                let hook_s = hook.map_or(0.0, |h| h.frames as f64 / fps as f64);
+                crate::facecam::overlay(path.clone(), *rect, *synced, range.start, rate, hook_s)
+            }),
         };
-        let sum =
-            video::render(&scene, &mut renderer, path, &settings, range, json).map_err(coded(4))?;
+        let sum = video::render(&scene, &mut renderer, path, &settings, range, hook, json)
+            .map_err(coded(4))?;
         drop(hitsound_track);
         total.frames += sum.frames;
         total.video_seconds += sum.video_seconds;
@@ -534,7 +671,11 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
                "wall_seconds": (total.wall_seconds * 10.0).round() / 10.0,
                "fps": total.fps().round(), "realtime": (total.realtime() * 100.0).round() / 100.0,
                "codec": codec.name(), "adapter": renderer.adapter_info, "music": music,
-               "hitsounds": hitsound_info, "score": score, "human": human }),
+               "hitsounds": hitsound_info, "score": score,
+               "highlight": cut.map(|c| json!({ "start_ms": c.start.round(), "end_ms": c.end.round(), "finish": c.finish })),
+               "hook_seconds": hook.map_or(0.0, |h| h.frames as f64 / fps as f64),
+               "facecam": cam.as_ref().map(|(_, rect, s)| s.json(*rect)),
+               "human": human }),
     )
 }
 
@@ -572,70 +713,4 @@ pub fn batch(replays: &[PathBuf], args: &RenderArgs, json: bool, offline: bool) 
         ));
     }
     Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-fn debug_png(
-    scene: &Scene,
-    at: &str,
-    width: u32,
-    height: u32,
-    background: Option<image::RgbaImage>,
-    atlas: Option<image::RgbaImage>,
-    overlay: Option<image::RgbaImage>,
-    output: Option<PathBuf>,
-    preset_name: &str,
-) -> Result<Value> {
-    let t = if at == "mid" {
-        let (a, b) = scene.time_range();
-        (a + b) / 2.0
-    } else if let Some(ms) = at.strip_prefix("result:") {
-        let ms: f64 = ms.parse().context("result:<ms into the result screen>")?;
-        scene
-            .result_start()
-            .context("this render has no result screen")?
-            + ms * scene.mods.clock_rate
-    } else if let Some(n) = at.strip_prefix("obj:") {
-        let n: usize = n.parse().context("obj:<index>")?;
-        scene
-            .map
-            .objects
-            .get(n)
-            .context("object index out of range")?
-            .t
-    } else {
-        at.parse::<f64>().context(
-            "--debug-frame takes a time in ms, \"mid\", \"obj:<index>\" or \"result:<ms>\"",
-        )?
-    };
-    let mut renderer = render::Renderer::new(render::Options {
-        width,
-        height,
-        blur_samples: 1,
-        background,
-        skin_atlas: atlas,
-        overlay,
-    })
-    .map_err(coded(4))?;
-    let list = scene.draw(t);
-    let sprites = list.sprites.len();
-    let start = std::time::Instant::now();
-    let pixels = renderer.render(&[list]).map_err(coded(4))?;
-    let gpu_ms = start.elapsed().as_secs_f64() * 1000.0;
-    let out = output.unwrap_or_else(|| config::debug_dir().join("debug_frame.png"));
-    if let Some(dir) = out.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    image::save_buffer(&out, &pixels, width, height, image::ColorType::Rgba8)
-        .with_context(|| format!("writing {}", out.display()))?;
-    let human = format!(
-        "wrote {} at t={t:.0}ms ({} sprites, {:.1} ms, preset {preset_name})",
-        out.display(),
-        sprites,
-        gpu_ms,
-    );
-    Ok(
-        json!({ "ok": true, "output": out, "time_ms": t, "sprites": sprites, "preset": preset_name,
-               "adapter": renderer.adapter_info, "frame_ms": gpu_ms, "human": human }),
-    )
 }

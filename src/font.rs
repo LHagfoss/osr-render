@@ -1,7 +1,8 @@
 //! The UI font: loaded once, shared by the glyph atlas (render) and text layout (sim).
 //! Nunito SemiBold when it is cached (`fetch::ui_font`, fetched at the start
-//! of a render), else Arial Rounded. Printable ASCII only; other characters are skipped.
+//! of a render), else a system font. Printable ASCII only.
 
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 /// Characters in the glyph atlas, in cell order: printable ASCII from ' ' to '~'.
@@ -19,11 +20,29 @@ pub const SIZE_PER_H: f32 = 0.95;
 /// UI font weight used for the HUD.
 pub const HUD_WEIGHT: u16 = 600;
 
-const CANDIDATES: &[&str] = &[
-    "/System/Library/Fonts/Supplemental/Arial Rounded Bold.ttf",
-    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-    "/Library/Fonts/Arial Bold.ttf",
-];
+const SYSTEM_FONTS: &[&str] = if cfg!(target_os = "linux") {
+    &[
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    ]
+} else {
+    &[
+        "/System/Library/Fonts/Supplemental/Arial Rounded Bold.ttf",
+        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+        "/Library/Fonts/Arial Bold.ttf",
+    ]
+};
+
+pub(crate) fn system_fonts() -> Vec<PathBuf> {
+    if cfg!(target_os = "windows") {
+        let root = std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into());
+        return vec![PathBuf::from(root).join("Fonts").join("arialbd.ttf")];
+    }
+    SYSTEM_FONTS.iter().map(PathBuf::from).collect()
+}
 
 pub struct Font {
     pub font: Option<fontdue::Font>,
@@ -35,12 +54,10 @@ pub fn get() -> &'static Font {
     static FONT: OnceLock<Font> = OnceLock::new();
     FONT.get_or_init(|| {
         let ui = crate::fetch::ui_font_cached(HUD_WEIGHT);
-        let font = ui
-            .iter()
-            .map(|p| p.as_path())
-            .chain(CANDIDATES.iter().map(std::path::Path::new))
-            .find_map(|p| std::fs::read(p).ok())
-            .and_then(|b| fontdue::Font::from_bytes(b, fontdue::FontSettings::default()).ok());
+        let font = ui.into_iter().chain(system_fonts()).find_map(|path| {
+            let bytes = std::fs::read(path).ok()?;
+            fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default()).ok()
+        });
         let advances = (0..COUNT)
             .map(|i| {
                 let ch = char::from(FIRST as u8 + i as u8);

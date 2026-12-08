@@ -18,6 +18,11 @@ pub enum Part {
     Score,
     /// The HUD's small avatar and name (not part of the result screen).
     Badge,
+    /// Map-only intro card layers shown before gameplay starts.
+    IntroBanner,
+    IntroTitle,
+    IntroStats,
+    IntroMeta,
 }
 
 impl Part {
@@ -29,6 +34,13 @@ impl Part {
         Part::Rank,
         Part::Pp,
         Part::Score,
+    ];
+
+    pub const INTRO: [Part; 4] = [
+        Part::IntroBanner,
+        Part::IntroTitle,
+        Part::IntroStats,
+        Part::IntroMeta,
     ];
 }
 
@@ -121,10 +133,14 @@ impl Scene {
 
         // Each pre-drawn layer fades in while sliding up, one after another.
         // The rank letter grows in with a slight overshoot, then flashes once.
-        let lift = 28.0 * h / 720.0;
+        let lift = 28.0 * w.min(h) / 720.0;
         for c in &self.card {
             let start = match c.part {
-                Part::Badge => continue,
+                Part::Badge
+                | Part::IntroBanner
+                | Part::IntroTitle
+                | Part::IntroStats
+                | Part::IntroMeta => continue,
                 Part::Map => 200.0,
                 Part::Player => 380.0,
                 Part::Row => 560.0,

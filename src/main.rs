@@ -1,12 +1,15 @@
 mod audio;
 mod config;
+mod debug_frame;
 mod encode;
+mod facecam;
 mod fetch;
 mod font;
 mod job;
 mod outputs;
 mod parser;
 mod render;
+mod short;
 mod sim;
 mod skin;
 mod thumbnail;
@@ -44,6 +47,12 @@ enum Cmd {
     Fetch { replay: PathBuf },
     /// Render a replay to video (or one PNG with --debug-frame).
     Render {
+        replay: PathBuf,
+        #[command(flatten)]
+        args: RenderArgs,
+    },
+    /// TikTok-ready folder out/shorts/<score id>/: 9:16 video (tiktok preset), cover.jpg, caption.txt, post.json. -o sets the folder.
+    Short {
         replay: PathBuf,
         #[command(flatten)]
         args: RenderArgs,
@@ -117,6 +126,9 @@ pub struct RenderArgs {
     /// Output file (render only). Default: out/<player> - <artist> - <title> [<diff>] +<mods>.mp4
     #[arg(long, short)]
     pub output: Option<PathBuf>,
+    /// Frame shape: "16:9" or "9:16" (phone layout). The shorter of width/height sets the size.
+    #[arg(long)]
+    pub aspect: Option<String>,
     #[arg(long)]
     pub width: Option<u32>,
     #[arg(long)]
@@ -126,9 +138,12 @@ pub struct RenderArgs {
     /// Sub-frames blended per frame (1 = no motion blur).
     #[arg(long)]
     pub blur_samples: Option<u32>,
-    /// Render one frame to a PNG in debug/ and exit: map time in ms, "mid", or "obj:<index>".
+    /// Render one frame to a PNG in debug/ and exit: map time in ms, "mid", "obj:<index>", "intro:<ms>" or "result:<ms>".
     #[arg(long)]
     pub debug_frame: Option<String>,
+    /// With --debug-frame on a 9:16 video: shade the areas TikTok's UI covers (red).
+    #[arg(long)]
+    pub safe_zones: bool,
     /// Visual only: draw objects as if Hidden were off (fades and approach circles).
     #[arg(long)]
     pub no_hd_fade: bool,
@@ -153,6 +168,12 @@ pub struct RenderArgs {
     /// Size of the 300/100/50/miss popups (1 = osu! size).
     #[arg(long)]
     pub judgement_size: Option<f32>,
+    /// Skip the animated map-stats intro before gameplay.
+    #[arg(long)]
+    pub no_intro: bool,
+    /// Length of the map-stats intro before gameplay in seconds (default 5).
+    #[arg(long)]
+    pub intro_seconds: Option<f32>,
     /// Skip the result screen at the end.
     #[arg(long)]
     pub no_result: bool,
@@ -178,6 +199,24 @@ pub struct RenderArgs {
     /// SECONDS (default 3) before and after it, nearby misses merged.
     #[arg(long, value_name = "SECONDS", num_args = 0..=1, default_missing_value = "3")]
     pub around_miss: Option<f64>,
+    /// Longest video allowed (seconds, hook and result screen included). A
+    /// longer play is cut to its best stretch (biggest pp climb, the finish
+    /// preferred) and loses the intro.
+    #[arg(long, value_name = "SECONDS")]
+    pub max_seconds: Option<f64>,
+    /// Open with SECONDS of the result screen before the play (a hook for
+    /// shorts). Needs the result screen.
+    #[arg(long, value_name = "SECONDS")]
+    pub hook: Option<f64>,
+    /// Face cam video to lay over the render (4:3 box: top-left on 9:16, left
+    /// of the playfield on 16:9). Synced by matching its audio to the song,
+    /// so the recording needs the game sound in it.
+    #[arg(long, value_name = "VIDEO")]
+    pub facecam: Option<PathBuf>,
+    /// Skip the audio match: seconds into the face cam video where the song
+    /// starts (its audio file position 0). The result's `facecam.offset_s`.
+    #[arg(long, value_name = "SECONDS", allow_hyphen_values = true)]
+    pub facecam_offset: Option<f64>,
     /// Do not write <video>.json with the play's details next to the video.
     #[arg(long)]
     pub no_sidecar: bool,
@@ -256,6 +295,12 @@ fn run(cli: Cli) -> Result<()> {
                 .and_then(|h| h.as_str())
                 .unwrap_or("")
                 .to_string();
+            emit(cli.json, v, &human);
+            Ok(())
+        }
+        Cmd::Short { replay, args } => {
+            let v = short::short(&replay, &args, cli.json, cli.offline)?;
+            let human = v["human"].as_str().unwrap_or("").to_string();
             emit(cli.json, v, &human);
             Ok(())
         }
@@ -348,7 +393,12 @@ pub fn load(replay_path: &Path, beatmap: Option<&Path>, offline: bool) -> Result
                 .as_str()
                 .is_none_or(|c| c == replay.beatmap_md5)
         });
-    let online = fetch::api::Online::from_values(found.as_ref().map(|f| &f.0), score.as_ref());
+    let mut online = fetch::api::Online::from_values(found.as_ref().map(|f| &f.0), score.as_ref());
+    online.player_rank = fetch::api::player_rank(online.user_id, &replay.player, offline)
+        .unwrap_or_else(|e| {
+            warn("player lookup", e);
+            None
+        });
 
     let (map_path, map_source) = match beatmap {
         Some(p) => (p.to_path_buf(), "flag"),
@@ -582,12 +632,16 @@ fn doctor(json: bool) -> Result<()> {
     let ffmpeg = std::process::Command::new("ffmpeg")
         .args(["-hide_banner", "-encoders"])
         .output();
-    let (ffmpeg_ok, vt) = match &ffmpeg {
-        Ok(o) => (
-            true,
-            String::from_utf8_lossy(&o.stdout).contains("h264_videotoolbox"),
-        ),
-        Err(_) => (false, false),
+    let (ffmpeg_ok, vt, x264) = match &ffmpeg {
+        Ok(o) if o.status.success() => {
+            let encoders = String::from_utf8_lossy(&o.stdout);
+            (
+                true,
+                encoders.contains("h264_videotoolbox"),
+                encoders.split_whitespace().any(|word| word == "libx264"),
+            )
+        }
+        _ => (false, false, false),
     };
     let gpu = render::Renderer::new(render::Options {
         width: 64,
@@ -599,7 +653,7 @@ fn doctor(json: bool) -> Result<()> {
     })
     .map(|r| r.adapter_info);
     let value = json!({
-        "ok": ffmpeg_ok && vt && gpu.is_ok(),
+        "ok": (vt || x264) && gpu.is_ok(),
         "ffmpeg": ffmpeg_ok,
         "h264_videotoolbox": vt,
         "gpu": gpu.as_ref().map_err(|e| e.to_string()),
@@ -616,8 +670,10 @@ fn doctor(json: bool) -> Result<()> {
         if ffmpeg_ok { "ok" } else { "MISSING" },
         if vt {
             "ok"
-        } else {
+        } else if x264 {
             "missing (will fall back to libx264)"
+        } else {
+            "missing (libx264 also missing)"
         },
         gpu.as_deref().unwrap_or("FAILED"),
         config::home().display()

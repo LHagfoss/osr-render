@@ -17,6 +17,13 @@ pub struct Range {
     pub end: f64,
 }
 
+/// Frames shown before the range, all frozen at one map time (the result hook).
+#[derive(Clone, Copy)]
+pub struct Hook {
+    pub t: f64,
+    pub frames: u64,
+}
+
 pub struct Summary {
     pub frames: u64,
     pub video_seconds: f64,
@@ -45,21 +52,28 @@ pub fn render(
     out: &Path,
     settings: &Settings,
     range: &Range,
+    hook: Option<Hook>,
     json: bool,
 ) -> Result<Summary> {
     let rate = scene.mods.clock_rate;
     // One video frame advances map time by 1000/fps * rate.
     let step = 1000.0 / settings.fps as f64 * rate;
-    let frames = frame_count(range, settings.fps, rate);
+    let held = hook.map_or(0, |h| h.frames);
+    let frames = held + frame_count(range, settings.fps, rate);
     let mut enc = Encoder::spawn(out, settings)?;
     let started = Instant::now();
     let mut last_report = Instant::now();
     for i in 0..frames {
-        let t = range.start + i as f64 * step;
         let n = renderer.blur_samples;
-        let subs: Vec<_> = (0..n)
-            .map(|k| scene.draw_sub(t + step * k as f64 / n as f64, t))
-            .collect();
+        let subs: Vec<_> = match hook {
+            Some(h) if i < held => (0..n).map(|_| scene.draw_sub(h.t, h.t)).collect(),
+            _ => {
+                let t = range.start + (i - held) as f64 * step;
+                (0..n)
+                    .map(|k| scene.draw_sub(t + step * k as f64 / n as f64, t))
+                    .collect()
+            }
+        };
         for f in renderer.submit(&subs)? {
             enc.push(f)?;
         }

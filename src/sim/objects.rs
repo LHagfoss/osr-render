@@ -212,7 +212,9 @@ impl Scene {
                 s.ini.slider_track.map_or(col, super::rgb_f),
                 super::rgb_f(s.ini.slider_border),
             ),
-            None => (col, [1.0, 1.0, 1.0]),
+            // No skin: a dark tint of the combo colour, so the body does not
+            // outshine the circles (lazer's default skin does the same).
+            None => (col.map(|c| c * 0.45), [1.0, 1.0, 1.0]),
         };
         dl.mark_sprites(*from);
         let start = dl.sprites.len() as u32;
@@ -314,7 +316,10 @@ impl Scene {
             out.extend(self.tex(tex::SLIDER_BALL, c, self.obj_scale(), tint, rot));
         }
         if tracking {
-            out.extend(self.tex(tex::FOLLOW, c, self.obj_scale(), [1.0, 1.0, 1.0, fade], 0.0));
+            match self.tex(tex::FOLLOW, c, self.obj_scale(), [1.0, 1.0, 1.0, fade], 0.0) {
+                Some(s) => out.push(s),
+                None => out.push(follow_ring(c, r, fade)),
+            }
         }
     }
 
@@ -389,4 +394,17 @@ impl Scene {
                 .with_params([progress, 0.0, 0.0, 0.0]),
         );
     }
+}
+
+/// Follow circle for skins without one (or with a blank one): a white ring
+/// about the size of osu!'s default, 2x the circle radius.
+fn follow_ring(c: [f32; 2], r: f32, fade: f32) -> Sprite {
+    let rr = r * 2.0;
+    super::keys::shape(
+        c,
+        [rr, rr],
+        rr,
+        (r * 0.1).max(2.0),
+        [1.0, 1.0, 1.0, 0.85 * fade],
+    )
 }

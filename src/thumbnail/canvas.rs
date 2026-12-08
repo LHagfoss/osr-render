@@ -179,6 +179,49 @@ impl Canvas {
             }
         }
     }
+
+    /// Scale-and-crop `img` into a rounded rectangle with a subtle bottom
+    /// gradient and a thin light border.
+    pub fn rounded_image(&mut self, img: &image::DynamicImage, [x, y, w, h]: [f32; 4], r: f32) {
+        let [ox, oy] = self.px([x, y]);
+        let (pw, ph, pr) = (w * self.k, h * self.k, r * self.k);
+        let pr = pr.min(pw / 2.0).min(ph / 2.0);
+        let (tw, th) = (pw.round().max(1.0) as u32, ph.round().max(1.0) as u32);
+        let cropped = cover(img, tw, th);
+        let (ix, iy) = (ox.round() as i32, oy.round() as i32);
+        let border = (1.5 * self.k).max(1.0);
+        for (px, py, p) in cropped.enumerate_pixels() {
+            let (fx, fy) = (px as f32 + 0.5, py as f32 + 0.5);
+            let dx = (pr - fx).max(fx - (tw as f32 - pr)).max(0.0);
+            let dy = (pr - fy).max(fy - (th as f32 - pr)).max(0.0);
+            let d = (dx * dx + dy * dy).sqrt() - pr;
+            let cov = (0.5 - d).clamp(0.0, 1.0);
+            if cov <= 0.0 {
+                continue;
+            }
+            // Subtle dark vignette at the bottom and top edges so overlaid pills pop.
+            let v = fy / th as f32;
+            let shade = 0.88 - 0.28 * v * v - 0.12 * (1.0 - v).powi(3);
+            let mut rgb = [
+                p[0] as f32 / 255.0 * shade,
+                p[1] as f32 / 255.0 * shade,
+                p[2] as f32 / 255.0 * shade,
+            ];
+            // Thin subtle inner border.
+            if d > -border {
+                let b = ((d + border) / border).clamp(0.0, 1.0) * 0.22;
+                for ch in &mut rgb {
+                    *ch = *ch * (1.0 - b) + b;
+                }
+            }
+            self.blend(
+                ix + px as i32,
+                iy + py as i32,
+                [rgb[0], rgb[1], rgb[2], 1.0],
+                cov,
+            );
+        }
+    }
 }
 
 /// Scale and crop `img` to cover `w`×`h` pixels.

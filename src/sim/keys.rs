@@ -83,7 +83,7 @@ impl Scene {
         }
         let ui = self.ui;
         let rate = self.mods.clock_rate;
-        let right = self.width - 14.0 * ui;
+        let [right, mid_y] = self.layout.keys;
         // Columns, right to left: key line, count (right-aligned), press history.
         let half_w = 2.5 * ui;
         let half_h = 12.0 * ui;
@@ -93,7 +93,7 @@ impl Scene {
         let lane_w = 200.0 * ui;
         let pitch = 34.0 * ui;
         let n = self.keys.lanes.len() as f32;
-        let top = self.height / 2.0 - n * pitch / 2.0;
+        let top = mid_y - n * pitch / 2.0;
         let a = |x: f32| x * alpha;
 
         for (i, lane) in self.keys.lanes.iter().enumerate() {

@@ -3,10 +3,13 @@
 
 pub mod cursor;
 pub mod difficulty;
+pub mod highlight;
 mod hiterror;
 mod hud;
+pub mod intro;
 pub mod judge;
 pub mod keys;
+pub mod layout;
 mod objects;
 pub mod playfield;
 pub mod pp;
@@ -165,6 +168,8 @@ pub struct Look {
     pub keys: bool,
     /// Hit error bar with UR.
     pub hit_error: bool,
+    /// Length of the map-stats intro before gameplay (real ms); 0 = none.
+    pub intro_ms: f64,
     /// Length of the result screen (real ms); 0 = none.
     pub result_ms: f64,
     pub cursor_size: f32,
@@ -184,6 +189,7 @@ impl Default for Look {
             score: true,
             keys: true,
             hit_error: true,
+            intro_ms: 0.0,
             result_ms: 0.0,
             cursor_size: 1.0,
             beatmap_colors: false,
@@ -198,6 +204,7 @@ pub struct Scene {
     pub pf: Playfield,
     /// Output height / 768: the scale of skin UI elements (cursor, HUD).
     ui: f32,
+    layout: layout::Layout,
     width: f32,
     height: f32,
     radius_osu: f32,
@@ -221,6 +228,8 @@ pub struct Scene {
     hit_errors: hiterror::HitErrors,
     /// Shown after the replay when set (and `look.result_ms` > 0).
     pub result: Option<result::Summary>,
+    /// Star rating with mods (shown in the portrait top band).
+    pub stars: Option<f64>,
     /// Pre-drawn result card layers (empty = no card).
     pub card: Vec<result::CardPart>,
     /// Lazer scoring (accuracy includes slider ticks and tails).
@@ -271,8 +280,9 @@ impl Scene {
             fade_in: difficulty::fade_in(map.ar),
             radius_osu,
             body,
-            pf: Playfield::new(width, height),
-            ui: height as f32 / 768.0,
+            pf: layout::Layout::new(width, height).pf,
+            ui: layout::Layout::new(width, height).ui,
+            layout: layout::Layout::new(width, height),
             width: width as f32,
             height: height as f32,
             map,
@@ -289,6 +299,7 @@ impl Scene {
             keys: keys::Keys::default(),
             hit_errors: hiterror::HitErrors::default(),
             result: None,
+            stars: None,
             card: Vec::new(),
             lazer,
             skin: None,
@@ -304,6 +315,13 @@ impl Scene {
         );
         scene.update_colors();
         scene
+    }
+
+    /// Make room for a face cam; returns its box `[x, y, w, h]` in output px.
+    pub fn use_facecam(&mut self) -> [f32; 4] {
+        let (w, h) = (self.width as u32, self.height as u32);
+        self.layout = self.layout.with_facecam(w, h);
+        self.layout.facecam.unwrap_or_default()
     }
 
     pub fn set_pp(&mut self, pp: pp::Timeline) {
@@ -332,14 +350,14 @@ impl Scene {
 
     /// First and last moments worth rendering (map time).
     pub fn time_range(&self) -> (f64, f64) {
-        let first = self.map.objects.first().map_or(0.0, |o| o.t) - self.preempt - 1000.0;
+        let start = self.intro_start().unwrap_or_else(|| self.gameplay_start());
         let last_obj = self.map.objects.iter().map(|o| o.end_t).fold(0.0, f64::max);
         let last_frame = self.frames.last().map_or(0.0, |f| f.t);
         let mut end = last_obj.max(last_frame) + 1000.0;
-        if let (Some(start), true) = (self.result_start(), self.look.result_ms > 0.0) {
-            end = start + self.look.result_ms * self.mods.clock_rate;
+        if let (Some(rstart), true) = (self.result_start(), self.look.result_ms > 0.0) {
+            end = rstart + self.look.result_ms * self.mods.clock_rate;
         }
-        (first.max(0.0), end)
+        (start, end)
     }
 
     fn px(&self, p: Vec2) -> [f32; 2] {
@@ -414,23 +432,37 @@ impl Scene {
         let mut dl = DrawList::default();
         let mut from = 0;
         if self.has_background {
-            let b = 1.0 - self.background_dim;
-            let off = self.parallax_offset(t);
+            let (b, off, zoom) = if let Some(ib) = self.intro_bg(t) {
+                let p = self.parallax_offset(t);
+                (
+                    ib.brightness,
+                    [p[0] * ib.parallax_mix, p[1] * ib.parallax_mix],
+                    ib.zoom,
+                )
+            } else {
+                (
+                    1.0 - self.background_dim,
+                    self.parallax_offset(t),
+                    1.0 + self.parallax,
+                )
+            };
             let mut bg = Sprite::circle(kind::BACKGROUND, [0.0, 0.0], 0.0, [b, b, b, 1.0])
-                .with_params([off[0], off[1], 1.0 + self.parallax, 0.0]);
+                .with_params([off[0], off[1], zoom, 0.0]);
             bg.half = [1.0e5, 1.0e5];
             dl.sprites.push(bg);
+            self.draw_outside_dim(&mut dl.sprites, t);
         }
         // Later objects are drawn underneath earlier ones.
         for i in (0..self.map.objects.len()).rev() {
             self.draw_object(&mut dl, &mut from, i, t);
         }
-        // The HUD fades out as the result screen comes in.
+        // The HUD fades in as the intro ends and fades out as the result screen comes in.
         let into_result = match (self.look.result_ms > 0.0, self.result_elapsed(t)) {
             (true, Some(r)) => r,
             _ => f64::MIN,
         };
-        let hud_alpha = 1.0 - (into_result / 350.0).clamp(0.0, 1.0) as f32;
+        let result_hud = 1.0 - (into_result / 350.0).clamp(0.0, 1.0) as f32;
+        let hud_alpha = self.intro_hud_alpha(hud_t) * result_hud;
         self.draw_judgements(&mut dl.sprites, t);
         self.draw_hit_error(&mut dl.sprites, t, hud_alpha);
         self.draw_keys(&mut dl.sprites, hud_t, hud_alpha);
@@ -438,11 +470,55 @@ impl Scene {
         if hud_alpha > 0.0 {
             self.draw_cursor(&mut dl.sprites, t);
         }
+        self.draw_intro(&mut dl.sprites, t);
         if into_result >= 0.0 {
             self.draw_result(&mut dl.sprites, t);
         }
         dl.mark_sprites(from);
         dl
+    }
+}
+
+impl Scene {
+    /// Portrait: darken the bands above and below the playfield (gameplay only),
+    /// with a soft edge one circle radius past the playfield so objects on the
+    /// border stay bright.
+    fn draw_outside_dim(&self, out: &mut Vec<Sprite>, t: f64) {
+        const DIM: f32 = 0.3;
+        const STEPS: usize = 12;
+        let Some([top, bottom]) = self.layout.dim_outside else {
+            return;
+        };
+        let a = DIM * self.intro_hud_alpha(t);
+        if a <= 0.0 {
+            return;
+        }
+        let pad = self.radius_osu * self.pf.scale;
+        let feather = 48.0 * self.ui;
+        let (top, bottom) = (top - pad, bottom + pad);
+        let w = self.width;
+        let mut band = |y0: f32, y1: f32, alpha: f32| {
+            if y1 > y0 {
+                out.push(keys::shape(
+                    [w / 2.0, (y0 + y1) / 2.0],
+                    [w / 2.0 + 2.0, (y1 - y0) / 2.0],
+                    0.0,
+                    0.0,
+                    [0.0, 0.0, 0.0, alpha],
+                ));
+            }
+        };
+        band(-2.0, top - feather, a);
+        band(bottom + feather, self.height + 2.0, a);
+        // Feather: thin strips whose combined coverage ramps from `a` to 0.
+        let step = feather / STEPS as f32;
+        for i in 0..STEPS {
+            let cover = a * (1.0 - (i as f32 + 0.5) / STEPS as f32);
+            let y = top - feather + i as f32 * step;
+            band(y, y + step, cover);
+            let y = bottom + feather - (i as f32 + 1.0) * step;
+            band(y, y + step, cover);
+        }
     }
 }
 
