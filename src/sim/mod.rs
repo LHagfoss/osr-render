@@ -185,7 +185,7 @@ impl Default for Look {
             pp: true,
             judgements: true,
             show_300: true,
-            judgement_size: 0.7,
+            judgement_size: 0.5,
             score: true,
             keys: true,
             hit_error: true,
