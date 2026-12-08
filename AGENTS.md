@@ -59,6 +59,15 @@ Context does not survive between sessions; these files do.
 - Prefer crate functionality over hand-rolled code (e.g. `rosu-map` slider
   curve evaluation) unless it is too slow per frame; then cache per object.
 
+## Versions
+
+- `src/version.rs` › `LOOK`: raise it by one in any change that makes the
+  same replay and preset render differently (HUD, gameplay drawing, audio
+  mix, cuts). `osr-render library` then lists every older video as stale.
+  Do not raise it for refactors, CLI or docs changes.
+- Releases: bump `version` in `Cargo.toml` (semver, `0.x` while the CLI is
+  young), merge, then the user tags `vX.Y.Z` on main; CI builds the binaries.
+
 ## Checks
 
 Run before calling anything done:

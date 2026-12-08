@@ -8,6 +8,7 @@ mod facecam;
 mod fetch;
 mod font;
 mod job;
+mod library;
 mod outputs;
 mod parser;
 mod publish;
@@ -16,6 +17,7 @@ mod short;
 mod sim;
 mod skin;
 mod thumbnail;
+mod version;
 mod video;
 
 use std::path::{Path, PathBuf};
@@ -30,7 +32,7 @@ use publish::{AuthCmd, PublishCmd};
 
 /// Headless osu! replay renderer. Built for agents: never prompts, `--json` for machine output.
 #[derive(Parser)]
-#[command(name = "osr-render", version)]
+#[command(name = "osr-render", version = version::LONG)]
 struct Cli {
     /// Print one JSON object on stdout instead of human text.
     #[arg(long, global = true)]
@@ -111,6 +113,19 @@ enum Cmd {
     },
     /// Check ffmpeg, the encoder, the GPU, API credentials and directories.
     Doctor,
+    /// Template folders in out/ and whether they are current: stale when the look
+    /// version went up or the preset, skin or replay changed since the render.
+    Library {
+        /// List only stale and pre-versioning folders.
+        #[arg(long)]
+        stale: bool,
+        /// Re-render every out-of-date folder that is not uploaded, drafted or posted.
+        #[arg(long)]
+        rerender: bool,
+        /// Render flags for folders made before versioning (they saved none).
+        #[command(flatten)]
+        args: RenderArgs,
+    },
 }
 
 #[derive(Subcommand)]
@@ -134,7 +149,8 @@ enum SkinCmd {
 }
 
 /// Options for `render` and `batch`. Unset options come from the preset.
-#[derive(Args, Clone)]
+#[derive(Args, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct RenderArgs {
     /// Preset name. Default: config.toml's mod_presets match, else default_preset, else "default".
     #[arg(long)]
@@ -382,6 +398,16 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Auth { cmd } => publish::auth(cmd, cli.json),
         Cmd::Publish { cmd } => publish::dispatch(cmd, cli.json),
         Cmd::Doctor => doctor(cli.json),
+        Cmd::Library {
+            stale,
+            rerender,
+            args,
+        } => {
+            let v = library::run(stale, rerender, &args, cli.json, cli.offline)?;
+            let human = v["human"].as_str().unwrap_or("").to_string();
+            emit(cli.json, v, &human);
+            Ok(())
+        }
     }
 }
 

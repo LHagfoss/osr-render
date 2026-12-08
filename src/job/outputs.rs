@@ -29,6 +29,7 @@ pub fn finish(
         "video_seconds": (total.video_seconds * 10.0).round() / 10.0,
         "wall_seconds": (total.wall_seconds * 10.0).round() / 10.0,
         "realtime": (total.realtime() * 100.0).round() / 100.0,
+        "build": crate::version::build(),
     });
     if let Some(path) = &sidecar {
         let doc = outputs::sidecar(&outputs::SidecarIn {
