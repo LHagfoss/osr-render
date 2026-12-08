@@ -206,6 +206,11 @@ parallax = 0.03
 keys = true
 hit_error = true
 result_screen = true
+
+[audio]
+# Loudness-normalize the final mix to -14 LUFS (true peak -1 dBTP), what
+# YouTube and TikTok play at. On in the final, tiktok and yt-short presets.
+normalize = true
 ```
 
 ## Development

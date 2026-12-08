@@ -106,6 +106,8 @@ pub struct AudioCfg {
     pub hitsound_source: Option<HitsoundSource>,
     /// Shift the music (ms); positive plays it later relative to the picture.
     pub offset_ms: Option<f64>,
+    /// Loudness-normalize the final mix to -14 LUFS, -1 dBTP peak.
+    pub normalize: Option<bool>,
 }
 
 /// Short-form editing on top of the render.
@@ -193,7 +195,8 @@ impl Preset {
             hitsounds,
             hitsound_volume,
             hitsound_source,
-            offset_ms
+            offset_ms,
+            normalize
         );
         merge_fields!(
             self.edit,
@@ -257,6 +260,7 @@ pub fn builtin_default() -> Preset {
             hitsound_volume: Some(0.3),
             hitsound_source: Some(HitsoundSource::Skin),
             offset_ms: Some(0.0),
+            normalize: Some(false),
         },
         edit: EditCfg {
             transitions: Some(false),
@@ -264,6 +268,14 @@ pub fn builtin_default() -> Preset {
             hook_text: Some(false),
             beat_pulse: Some(false),
         },
+    }
+}
+
+/// `[audio] normalize = true`, for the upload presets.
+fn normalized() -> AudioCfg {
+    AudioCfg {
+        normalize: Some(true),
+        ..Default::default()
     }
 }
 
@@ -283,12 +295,15 @@ fn builtin(name: &str) -> Option<Preset> {
             ..Default::default()
         }),
         "final" => Some(Preset {
-            description: Some("upload quality: 1080p60, 16x blur, 40 Mbit/s".into()),
+            description: Some(
+                "upload quality: 1080p60, 16x blur, 40 Mbit/s, loudness-normalized audio".into(),
+            ),
             video: Video {
                 blur_samples: Some(16),
                 bitrate: Some("40M".into()),
                 ..Default::default()
             },
+            audio: normalized(),
             ..Default::default()
         }),
         "tiktok" => Some(Preset {
@@ -299,6 +314,7 @@ fn builtin(name: &str) -> Option<Preset> {
                 height: Some(1920),
                 ..Default::default()
             },
+            audio: normalized(),
             ..Default::default()
         }),
         "yt-short" => Some(Preset {
@@ -319,6 +335,7 @@ fn builtin(name: &str) -> Option<Preset> {
                 result_screen: Some(false),
                 ..Default::default()
             },
+            audio: normalized(),
             edit: EditCfg {
                 transitions: Some(true),
                 hook_text: Some(true),
@@ -497,6 +514,8 @@ mod tests {
         let p = resolve(&d, "preview").unwrap();
         assert_eq!((p.video.height, p.video.blur_samples), (Some(720), Some(1)));
         assert_eq!(p.hud.pp, Some(true));
+        assert_eq!(p.audio.normalize, Some(false));
+        assert_eq!(resolve(&d, "final").unwrap().audio.normalize, Some(true));
         let _ = std::fs::remove_dir_all(&d);
     }
 

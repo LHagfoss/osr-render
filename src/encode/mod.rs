@@ -88,7 +88,14 @@ pub struct Settings {
     /// Video length (s) when the `[edit]` transitions are on: the music fades
     /// in briefly at the start and out over `edit::OUT_S` at the end.
     pub transitions: Option<f64>,
+    /// Normalize the final mix to `LOUDNESS_LUFS` with a `TRUE_PEAK_DB` ceiling.
+    pub normalize: bool,
 }
+
+/// Integrated loudness target of `normalize` (what YouTube and TikTok play at).
+pub const LOUDNESS_LUFS: f64 = -14.0;
+/// True peak ceiling of `normalize` (dBTP).
+pub const TRUE_PEAK_DB: f64 = -1.0;
 
 pub struct Encoder {
     tx: Option<SyncSender<Vec<u8>>>,
@@ -218,13 +225,20 @@ pub fn ffmpeg_args(out: &Path, s: &Settings) -> Vec<String> {
         )
     });
     let music_chain = music_chain.map(|m| format!("{m}{fade}"));
+    // Single-pass (streaming) loudnorm on the final mix, before the hook's
+    // leading silence; it works at 192 kHz, so resample back.
+    let norm = if s.normalize {
+        format!(",loudnorm=I={LOUDNESS_LUFS}:TP={TRUE_PEAK_DB}:LRA=11,aresample=48000")
+    } else {
+        String::new()
+    };
     let has_audio = music_chain.is_some() || hits_input.is_some();
     let graph = match (music_chain, hits_input) {
         (Some(m), Some(h)) => Some(format!(
-            "{m}[m];[m][{h}:a]amix=inputs=2:normalize=0:duration=shortest,alimiter=limit=0.98:level=0{lead}[a]"
+            "{m}[m];[m][{h}:a]amix=inputs=2:normalize=0:duration=shortest,alimiter=limit=0.98:level=0{norm}{lead}[a]"
         )),
-        (Some(m), None) => Some(format!("{m}{lead}[a]")),
-        (None, Some(h)) => Some(format!("[{h}:a]alimiter=limit=0.98:level=0{lead}[a]")),
+        (Some(m), None) => Some(format!("{m}{norm}{lead}[a]")),
+        (None, Some(h)) => Some(format!("[{h}:a]alimiter=limit=0.98:level=0{norm}{lead}[a]")),
         (None, None) => None,
     };
     let cam_chain = s.facecam.as_ref().map(|f| {
@@ -405,6 +419,7 @@ mod tests {
             lead_s: 0.0,
             facecam: None,
             transitions: None,
+            normalize: false,
         };
         let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
         assert!(a.contains("-ss 1.500 -i a.mp3"), "{a}");
@@ -443,11 +458,56 @@ mod tests {
             lead_s: 0.0,
             facecam: None,
             transitions: None,
+            normalize: false,
         };
         let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
         assert!(a.contains("-i a.mp3 -i h.wav"), "{a}");
         assert!(a.contains("[1:a]volume=0.700,apad[m];[m][2:a]amix"), "{a}");
         assert!(a.contains("-map [a]"), "{a}");
+        assert!(!a.contains("loudnorm"), "{a}");
+
+        // Normalized: loudnorm on the final mix, then back to 48 kHz.
+        let s = Settings {
+            normalize: true,
+            lead_s: 1.0,
+            ..s
+        };
+        let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
+        assert!(
+            a.contains(
+                "alimiter=limit=0.98:level=0,loudnorm=I=-14:TP=-1:LRA=11,aresample=48000,adelay=1000:all=1[a]"
+            ),
+            "{a}"
+        );
+    }
+
+    #[test]
+    fn normalize_without_hitsounds_follows_the_music() {
+        let s = Settings {
+            width: 1280,
+            height: 720,
+            fps: 30,
+            codec: Codec::X264,
+            bitrate: "6M".into(),
+            audio: Some(Audio {
+                path: "a.mp3".into(),
+                start_ms: 0.0,
+                rate: 1.0,
+                volume: 1.0,
+                intro: None,
+            }),
+            hitsounds: None,
+            log_dir: PathBuf::from("debug"),
+            lead_s: 0.0,
+            facecam: None,
+            transitions: None,
+            normalize: true,
+        };
+        let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
+        assert!(
+            a.contains("[1:a]apad,loudnorm=I=-14:TP=-1:LRA=11,aresample=48000[a]"),
+            "{a}"
+        );
     }
 
     #[test]
@@ -475,6 +535,7 @@ mod tests {
                 delay_s: 1.0,
             }),
             transitions: None,
+            normalize: false,
         };
         let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
         assert!(a.contains("-i h.wav -ss 12.500 -i cam.mp4"), "{a}");
@@ -510,6 +571,7 @@ mod tests {
             lead_s: 0.0,
             facecam: None,
             transitions: None,
+            normalize: false,
         };
         let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
         assert!(
