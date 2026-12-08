@@ -54,8 +54,9 @@ osr-render --json batch ~/Downloads/a.osr ~/Downloads/b.osr       # several, one
 osr-render --json short ~/Downloads/<replay>.osr      # tiktok preset, full map
 ```
 
-- Writes the folder `out/shorts/<score_id>/` (no online ID: the replay file
-  name): `video.mp4` (1080×1920), `video.json` (sidecar), `cover.jpg` (a
+- Writes the folder `out/<play>/tiktok/`, where `<play>` is
+  `<Title> [<Diff>] +MODS - <player> (<score id>)` (no online ID: the replay
+  file name), shared by all templates of that play: `video.mp4` (1080×1920), `video.json` (sidecar), `cover.jpg` (a
   frame of the result screen), `caption.txt` and `post.json`
   (`"status": "ready"`, caption, hashtags, links, duration, a music note).
   `-o <folder>` sets the folder. Every render flag works (`--preset`,
@@ -96,8 +97,8 @@ osr-render --json short ~/Downloads/<replay>.osr      # tiktok preset, full map
 ```bash
 osr-render --json auth tiktok --check          # logged in? no network
 osr-render auth tiktok                         # user logs in in the browser (blocks ≤5 min)
-osr-render --json publish tiktok out/shorts/<id>
-osr-render --json publish tiktok --status out/shorts/<id>   # uploaded → drafted
+osr-render --json publish tiktok out/<play>/tiktok/
+osr-render --json publish tiktok --status out/<play>/tiktok/   # uploaded → drafted
 ```
 
 - Only after the user approved that video. It goes to the `lagos_osu`
@@ -137,7 +138,7 @@ tiers: `preview` (720p30, no blur, fast), `default` (1080p60, 8x blur, no skin),
 `--parallax <0..0.2>` (0 = off), `--judgement-size <x>`, `--no-intro` (skip the
 map-stats intro), `--intro-seconds <s>` (default 5), `--no-result` (skip the
 result screen), `--no-background`, `--no-audio`
-(no music), `--no-hitsounds`, `--music-volume 0..1`, `--hitsound-volume 0..1`,
+(no music), `--no-hitsounds`, `--hitsounds-from skin|map` (default skin; map = the beatmap's custom samples first), `--music-volume 0..1`, `--hitsound-volume 0..1`,
 `--audio-offset <ms>` (positive = music later), `--no-hud` (also no keys,
 hit error bar or result screen), `--start/--end <map ms>` (clip),
 `--around-miss [s]`, `--max-seconds <s>` (cut a longer video to its best
@@ -194,7 +195,7 @@ extends = "nomod"
 [look]   # skin, background, background_dim, background_blur, parallax, cursor_size, beatmap_colors
 [hud]    # combo, accuracy, pp, judgements, show_300, judgement_size, score, keys,
          # hit_error, progress, progress_time, intro_screen, intro_seconds, result_screen, result_seconds
-[audio]  # music, music_volume, hitsounds, hitsound_volume, offset_ms
+[audio]  # music, music_volume, hitsounds, hitsound_volume, hitsound_source (skin|map), offset_ms
 [edit]   # transitions (zoom/flash cut in, fade out), transition_sound (whoosh volume, 0 = off)
 ```
 
@@ -244,12 +245,12 @@ osr-render --json skin add ~/Downloads/<skin>.osk --name <short-name>
 ```sh
 osr-render --json auth youtube --check
 osr-render auth youtube
-osr-render --json publish youtube out/shorts/<id>
-osr-render --json publish youtube --cover-only out/shorts/<id>
-osr-render --json yt-short <replay>.osr        # out/shorts-youtube/<id>/
-osr-render --json video <replay>.osr           # out/videos/<id>/, 16:9 full play
+osr-render --json publish youtube out/<play>/youtube-short/
+osr-render --json publish youtube --cover-only out/<play>/youtube-short/
+osr-render --json yt-short <replay>.osr        # out/<play>/youtube-short/
+osr-render --json video <replay>.osr           # out/<play>/youtube-video/, 16:9 full play
 osr-render --json all <replay>.osr             # short + yt-short + video in a row
-osr-render --json publish youtube out/shorts-youtube/<id> out/videos/<id>
+osr-render --json publish youtube out/<play>/youtube-short/ out/<play>/youtube-video/
 ```
 
 - Templates per replay: `short` (TikTok: hook, intro, result screen),
@@ -259,7 +260,7 @@ osr-render --json publish youtube out/shorts-youtube/<id> out/videos/<id>
   screen, `[edit] transitions`), the best stretch of at most 58 s
   (`--max-seconds` overrides; YouTube blocks a claimed Short over a
   minute), zoom-and-flash cut in with a whoosh, push-in fade to black with
-  a rising swell, music faded. `cover.jpg` is a frame 40% in.
+  a rising swell, music faded. `cover.jpg` is the TikTok cover from `../tiktok/` when that was rendered first (`all` does), else a frame 40% in.
 - **Test one before a batch**: render and upload ONE video, let the user
   check it, then the rest, spread over days.
 - **Daily caps (rolling 24 h, from the ledgers):** YouTube 10 per channel

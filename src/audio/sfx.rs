@@ -16,10 +16,15 @@ impl Noise {
     }
 }
 
-/// Noise through a state-variable band-pass whose centre moves from `f0` to
-/// `f1` Hz (exponentially), shaped by `env(progress 0..1)` and panned from
-/// `pan0` to `pan1` (-1 left .. 1 right).
-fn sweep(dur_s: f64, f0: f64, f1: f64, pan: (f32, f32), env: impl Fn(f64) -> f64) -> Vec<f32> {
+/// Noise through a state-variable band-pass whose centre is `freq(progress
+/// 0..1)` Hz, shaped by `env(progress)` and panned from `pan0` to `pan1`
+/// (-1 left .. 1 right).
+fn sweep(
+    dur_s: f64,
+    freq: impl Fn(f64) -> f64,
+    pan: (f32, f32),
+    env: impl Fn(f64) -> f64,
+) -> Vec<f32> {
     let n = (dur_s * SAMPLE_RATE as f64) as usize;
     let mut noise = Noise(0x9e37_79b9);
     let (mut low, mut band) = (0f32, 0f32);
@@ -27,7 +32,7 @@ fn sweep(dur_s: f64, f0: f64, f1: f64, pan: (f32, f32), env: impl Fn(f64) -> f64
     let mut out = Vec::with_capacity(n * CHANNELS);
     for i in 0..n {
         let p = i as f64 / n as f64;
-        let fc = f0 * (f1 / f0).powf(p);
+        let fc = freq(p);
         let f = (2.0 * (std::f64::consts::PI * fc / SAMPLE_RATE as f64).sin()) as f32;
         let high = noise.next() - low - damp * band;
         band += f * high;
@@ -48,30 +53,48 @@ fn normalize(mut v: Vec<f32>) -> Vec<f32> {
     v
 }
 
-/// The cut in: a fast high-to-low swish with a soft low thump under it.
+/// Exponential glide from `a` to `b` Hz over progress 0..1.
+fn glide(a: f64, b: f64, p: f64) -> f64 {
+    a * (b / a).powf(p)
+}
+
+/// Length of the cut-in swoosh (s).
+pub const IN_SOUND_S: f64 = 0.85;
+
+/// The cut in: a swoosh passing by, rising to a peak just after the first
+/// frame and falling away, panned left to right.
 pub fn whoosh_in() -> Vec<f32> {
-    let dur = 0.55;
-    let mut v = sweep(dur, 3200.0, 420.0, (0.35, 0.0), |p| {
-        let t = p * dur;
-        (t / 0.015).min(1.0) * (-t / 0.13).exp()
-    });
-    for (i, s) in v.as_chunks_mut::<CHANNELS>().0.iter_mut().enumerate() {
-        let t = i as f64 / SAMPLE_RATE as f64;
-        // 90 Hz falling to ~45 Hz, gone in ~0.3 s.
-        let phase =
-            2.0 * std::f64::consts::PI * (45.0 * t + 0.09 * 45.0 * (1.0 - (-t / 0.09).exp()));
-        let thump = (phase.sin() * (-t / 0.08).exp() * 0.45) as f32;
-        s.iter_mut().for_each(|x| *x += thump);
-    }
-    normalize(v)
+    // Peak at 22% (~0.19 s): pitch rises into it and falls after.
+    const PEAK: f64 = 0.22;
+    sweep(
+        IN_SOUND_S,
+        |p| {
+            if p < PEAK {
+                glide(700.0, 2400.0, p / PEAK)
+            } else {
+                glide(2400.0, 450.0, (p - PEAK) / (1.0 - PEAK))
+            }
+        },
+        (-0.4, 0.4),
+        |p| {
+            if p < PEAK {
+                (p / PEAK).powf(1.5)
+            } else {
+                (1.0 - (p - PEAK) / (1.0 - PEAK)).powf(2.2)
+            }
+        },
+    )
 }
 
 /// The fade out: a low-to-high swell that rises and stops on the last frame.
 pub fn whoosh_out(dur_s: f64) -> Vec<f32> {
     let release = 0.05 / dur_s;
-    sweep(dur_s, 380.0, 2600.0, (-0.25, 0.25), move |p| {
-        p.powi(2) * ((1.0 - p) / release).min(1.0)
-    })
+    sweep(
+        dur_s,
+        |p| glide(380.0, 2600.0, p),
+        (-0.25, 0.25),
+        move |p| p.powi(2) * ((1.0 - p) / release).min(1.0),
+    )
 }
 
 #[cfg(test)]
@@ -81,7 +104,10 @@ mod tests {
     #[test]
     fn sounds_have_their_length_and_peak() {
         let a = whoosh_in();
-        assert_eq!(a.len(), (0.55 * SAMPLE_RATE as f64) as usize * CHANNELS);
+        assert_eq!(
+            a.len(),
+            (IN_SOUND_S * SAMPLE_RATE as f64) as usize * CHANNELS
+        );
         let peak = a.iter().fold(0f32, |m, s| m.max(s.abs()));
         assert!((peak - 1.0).abs() < 1e-6);
         let b = whoosh_out(0.6);
@@ -93,9 +119,23 @@ mod tests {
     }
 
     #[test]
-    fn whoosh_in_fades_away() {
+    fn whoosh_in_swells_then_fades_away() {
         let a = whoosh_in();
-        let tail = &a[a.len() - a.len() / 10..];
+        let energy = |s: &[f32]| s.iter().map(|x| x * x).sum::<f32>();
+        let tenth = a.len() / 10 / CHANNELS * CHANNELS;
+        let tenths: Vec<f32> = (0..10)
+            .map(|k| energy(&a[k * tenth..(k + 1) * tenth]))
+            .collect();
+        // Loudest around the peak, quiet at both ends.
+        let loudest = tenths
+            .iter()
+            .enumerate()
+            .max_by(|x, y| x.1.total_cmp(y.1))
+            .unwrap()
+            .0;
+        assert!((1..=3).contains(&loudest), "{tenths:?}");
+        assert!(tenths[0] < tenths[loudest] * 0.5);
+        let tail = &a[a.len() - a.len() / 20..];
         assert!(tail.iter().all(|s| s.abs() < 0.05));
     }
 }

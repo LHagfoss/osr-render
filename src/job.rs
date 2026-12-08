@@ -43,6 +43,7 @@ fn settings(args: &RenderArgs, mods: &[String]) -> Result<(String, Preset)> {
     a.offset_ms = args.audio_offset.or(a.offset_ms);
     a.music_volume = args.music_volume.or(a.music_volume);
     a.hitsound_volume = args.hitsound_volume.or(a.hitsound_volume);
+    a.hitsound_source = args.hitsounds_from.or(a.hitsound_source);
     if args.no_audio {
         a.music = Some(false);
     }
@@ -579,6 +580,8 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
                 &audio::Sources {
                     skin: skin.as_ref(),
                     set_dir: set_dir.as_deref(),
+                    map_samples: p.audio.hitsound_source.unwrap_or_default()
+                        == crate::config::preset::HitsoundSource::Map,
                 },
                 &audio::MixParams {
                     start_ms: range.start,
