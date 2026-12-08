@@ -89,6 +89,11 @@ pub fn settings(args: &RenderArgs, mods: &[String]) -> Result<(String, Preset)> 
     v.fps = args.fps.or(v.fps);
     v.blur_samples = args.blur_samples.or(v.blur_samples);
     v.bitrate = args.bitrate.clone().or(v.bitrate.take());
+    v.max_realtime = args.max_realtime.or(v.max_realtime);
+    if args.full_speed {
+        v.max_realtime = Some(0.0);
+        v.low_priority = Some(false);
+    }
     v.apply_aspect().map_err(coded(1))?;
     let l = &mut p.look;
     l.skin = args.skin.clone().or(l.skin.take());

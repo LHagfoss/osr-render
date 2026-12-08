@@ -19,6 +19,12 @@ pub struct Video {
     pub fps: Option<u32>,
     pub blur_samples: Option<u32>,
     pub bitrate: Option<String>,
+    /// Render at most this many times faster than the video plays (0 = as fast
+    /// as possible). Lower runs cooler and quieter, and takes longer.
+    pub max_realtime: Option<f64>,
+    /// Run at background priority (macOS utility QoS, nice 10) so the machine
+    /// stays responsive and its fans calmer.
+    pub low_priority: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -159,7 +165,9 @@ impl Preset {
             height,
             fps,
             blur_samples,
-            bitrate
+            bitrate,
+            max_realtime,
+            low_priority
         );
         merge_fields!(
             self.look,
@@ -232,6 +240,8 @@ pub fn builtin_default() -> Preset {
             fps: Some(60),
             blur_samples: Some(8),
             bitrate: Some("20M".into()),
+            max_realtime: Some(2.0),
+            low_priority: Some(true),
         },
         look: LookCfg {
             skin: Some("none".into()),
@@ -300,15 +310,16 @@ fn builtin(name: &str) -> Option<Preset> {
                 fps: Some(30),
                 blur_samples: Some(1),
                 bitrate: Some("6M".into()),
+                ..Default::default()
             },
             ..Default::default()
         }),
         "final" => Some(Preset {
             description: Some(
-                "upload quality: 1080p60, 16x blur, 40 Mbit/s, loudness-normalized audio".into(),
+                "upload quality: 1080p60, 8x blur, 40 Mbit/s, loudness-normalized audio".into(),
             ),
             video: Video {
-                blur_samples: Some(16),
+                blur_samples: Some(8),
                 bitrate: Some("40M".into()),
                 ..Default::default()
             },
@@ -335,7 +346,7 @@ fn builtin(name: &str) -> Option<Preset> {
                 aspect: Some("9:16".into()),
                 width: Some(1080),
                 height: Some(1920),
-                blur_samples: Some(16),
+                blur_samples: Some(8),
                 bitrate: Some("40M".into()),
                 ..Default::default()
             },
