@@ -36,9 +36,29 @@ pub struct LookCfg {
     pub beatmap_colors: Option<bool>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum ProgressMode {
+    #[default]
+    Off,
+    Pie,
+    Bar,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum ProgressTime {
+    #[default]
+    Off,
+    Left,
+    Elapsed,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct HudCfg {
+    pub progress: Option<ProgressMode>,
+    pub progress_time: Option<ProgressTime>,
     pub combo: Option<bool>,
     pub accuracy: Option<bool>,
     pub pp: Option<bool>,
@@ -115,6 +135,8 @@ impl Preset {
         merge_fields!(
             self.hud,
             parent.hud,
+            progress,
+            progress_time,
             combo,
             accuracy,
             pp,
@@ -168,6 +190,8 @@ pub fn builtin_default() -> Preset {
             beatmap_colors: Some(false),
         },
         hud: HudCfg {
+            progress: Some(ProgressMode::Off),
+            progress_time: Some(ProgressTime::Left),
             combo: Some(true),
             accuracy: Some(true),
             pp: Some(true),

@@ -13,6 +13,7 @@ pub mod layout;
 mod objects;
 pub mod playfield;
 pub mod pp;
+mod progress;
 pub mod result;
 pub mod score;
 pub mod stacking;
@@ -51,6 +52,8 @@ pub mod kind {
     /// Result-card layer: `params` is the UV rect in the overlay texture
     /// (premultiplied), `color.a` its opacity.
     pub const OVERLAY: u32 = 16;
+    /// Disc sector starting at twelve o’clock; params.x is the filled fraction.
+    pub const SECTOR: u32 = 17;
 }
 
 /// How a frame's sprites are grouped into GPU passes.
@@ -153,6 +156,8 @@ pub struct SkinView {
 /// What to draw besides the objects.
 #[derive(Clone, Debug)]
 pub struct Look {
+    pub progress: crate::config::preset::ProgressMode,
+    pub progress_time: crate::config::preset::ProgressTime,
     pub combo: bool,
     pub accuracy: bool,
     pub pp: bool,
@@ -180,6 +185,8 @@ pub struct Look {
 impl Default for Look {
     fn default() -> Self {
         Self {
+            progress: Default::default(),
+            progress_time: Default::default(),
             combo: true,
             accuracy: true,
             pp: true,
@@ -200,6 +207,7 @@ impl Default for Look {
 pub struct Scene {
     pub map: Beatmap,
     pub frames: Vec<Frame>,
+    progress_span: Option<progress::Span>,
     pub mods: Mods,
     pub pf: Playfield,
     /// Output height / 768: the scale of skin UI elements (cursor, HUD).
@@ -285,6 +293,7 @@ impl Scene {
             layout: layout::Layout::new(width, height),
             width: width as f32,
             height: height as f32,
+            progress_span: progress::Span::from_objects(&map.objects),
             map,
             frames,
             mods,

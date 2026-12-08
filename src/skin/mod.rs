@@ -31,7 +31,9 @@ pub mod tex {
     pub const DIGITS: usize = 18;
     pub const RANKS: usize = 28;
     pub const RANK_NAMES: [&str; 8] = ["X", "XH", "S", "SH", "A", "B", "C", "D"];
-    pub const COUNT: usize = RANKS + RANK_NAMES.len();
+    pub const SCORE: usize = RANKS + RANK_NAMES.len();
+    pub const SCORE_GLYPHS: &str = "0123456789:-/";
+    pub const COUNT: usize = SCORE + SCORE_GLYPHS.len();
 }
 
 /// Names tried for each slot (first hit wins; `@2x` is preferred automatically).
@@ -60,8 +62,17 @@ fn candidates(slot: usize, ini: &Ini) -> Vec<String> {
         n if (DIGITS..DIGITS + 10).contains(&n) => {
             vec![format!("{}-{}", ini.hitcircle_prefix, n - DIGITS)]
         }
-        n if (RANKS..COUNT).contains(&n) => {
+        n if (RANKS..SCORE).contains(&n) => {
             vec![format!("ranking-{}-small", RANK_NAMES[n - RANKS])]
+        }
+        n if (SCORE..COUNT).contains(&n) => {
+            let suffix = match SCORE_GLYPHS.as_bytes()[n - SCORE] {
+                b':' => "colon".to_string(),
+                b'-' => "minus".to_string(),
+                b'/' => "slash".to_string(),
+                digit => char::from(digit).to_string(),
+            };
+            vec![format!("{}-{suffix}", ini.score_prefix)]
         }
         _ => Vec::new(),
     }
@@ -75,6 +86,8 @@ pub struct Ini {
     pub slider_border: [u8; 3],
     pub slider_track: Option<[u8; 3]>,
     pub hitcircle_prefix: String,
+    pub score_prefix: String,
+    pub score_overlap: f32,
     /// Pixels (@1x) the combo digits overlap by.
     pub hitcircle_overlap: f32,
     pub overlay_above_number: bool,
@@ -89,6 +102,8 @@ impl Default for Ini {
             combo_colors: Vec::new(),
             slider_border: [255, 255, 255],
             slider_track: None,
+            score_prefix: "score".into(),
+            score_overlap: 0.0,
             hitcircle_prefix: "default".into(),
             hitcircle_overlap: -2.0,
             overlay_above_number: true,
@@ -147,6 +162,14 @@ impl Ini {
                 ("fonts", "hitcircleprefix") => {
                     ini.hitcircle_prefix = v.replace('\\', "/").to_string()
                 }
+                ("fonts", "scoreprefix") => ini.score_prefix = v.replace('\\', "/"),
+                ("fonts", "scoreoverlap") => {
+                    ini.score_overlap = v
+                        .parse::<f32>()
+                        .ok()
+                        .filter(|x| x.is_finite())
+                        .unwrap_or(0.0)
+                }
                 ("fonts", "hitcircleoverlap") => ini.hitcircle_overlap = v.parse().unwrap_or(-2.0),
                 _ => {}
             }
@@ -179,7 +202,7 @@ const ATLAS_WIDTH: u32 = 4096;
 const PAD: u32 = 2;
 
 impl Skin {
-    pub fn load(dir: &Path) -> Result<Self> {
+    pub fn load(dir: &Path, score_font: bool) -> Result<Self> {
         let mut files = HashMap::new();
         for e in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
             let e = e?;
@@ -193,8 +216,9 @@ impl Skin {
             .map(|b| Ini::parse(&String::from_utf8_lossy(&b)))
             .unwrap_or_default();
 
-        let mut images: Vec<Option<(RgbaImage, f32)>> = Vec::with_capacity(tex::COUNT);
-        for slot in 0..tex::COUNT {
+        let count = if score_font { tex::COUNT } else { tex::SCORE };
+        let mut images: Vec<Option<(RgbaImage, f32)>> = Vec::with_capacity(count);
+        for slot in 0..count {
             let found = candidates(slot, &ini).iter().find_map(|name| {
                 let lookup = |n: &str| -> Option<&PathBuf> {
                     if n.contains('/') {

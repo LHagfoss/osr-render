@@ -83,7 +83,7 @@ impl Scene {
     }
 
     /// HUD text with a soft shadow. The style height is in 768p units.
-    fn hud_text(&self, out: &mut Vec<Sprite>, s: &str, at: [f32; 2], mut style: Style) {
+    pub(super) fn hud_text(&self, out: &mut Vec<Sprite>, s: &str, at: [f32; 2], mut style: Style) {
         style.h *= self.ui;
         let off = (style.h * 0.05).max(1.0);
         let shadow = Style::new(style.h, [0.0, 0.0, 0.0, 0.55 * style.color[3]], style.align);
@@ -138,6 +138,7 @@ impl Scene {
             );
             y += h * ui + 6.0 * ui;
         }
+        let mut accuracy_pie = None;
         if self.look.accuracy {
             let h = 22.0;
             let v = |i: usize| self.judgements.states[i].accuracy(self.lazer) * 100.0;
@@ -173,6 +174,10 @@ impl Scene {
                         0.0,
                     )
                 });
+            if self.layout.aspect == super::layout::Aspect::Landscape {
+                let rank_width = icon.as_ref().map_or(24.0 * ui, |icon| 2.0 * icon.half[0]);
+                accuracy_pie = Some([edge - rank_width - 15.0 * ui, cy]);
+            }
             if let Some(icon) = icon {
                 out.push(icon);
             } else {
@@ -195,7 +200,9 @@ impl Scene {
                 [right, y + h * ui / 2.0],
                 Style::new(h, [1.0, 1.0, 1.0, alpha], 1),
             );
+            y += (h + 4.0) * ui;
         }
+        self.draw_progress(out, t, alpha, y, accuracy_pie);
         // Portrait: map title block in the top band.
         if let Some([x, mut y]) = self.layout.info {
             let map = &self.map;
