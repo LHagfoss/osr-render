@@ -37,6 +37,8 @@ pub mod tex {
 }
 
 /// Names tried for each slot (first hit wins; `@2x` is preferred automatically).
+/// Judgements try the first animation frame first: like osu!, a skin with
+/// `hit100-0.png` uses its animation, and its `hit100.png` may be a blank.
 fn candidates(slot: usize, ini: &Ini) -> Vec<String> {
     use tex::*;
     let v = |names: &[&str]| names.iter().map(|s| s.to_string()).collect();
@@ -53,10 +55,10 @@ fn candidates(slot: usize, ini: &Ini) -> Vec<String> {
         CURSOR => v(&["cursor"]),
         TRAIL => v(&["cursortrail"]),
         CURSOR_MIDDLE => v(&["cursormiddle"]),
-        HIT0 => v(&["hit0", "hit0-0"]),
-        HIT50 => v(&["hit50", "hit50-0"]),
-        HIT100 => v(&["hit100", "hit100-0"]),
-        HIT300 => v(&["hit300", "hit300-0"]),
+        HIT0 => v(&["hit0-0", "hit0"]),
+        HIT50 => v(&["hit50-0", "hit50"]),
+        HIT100 => v(&["hit100-0", "hit100"]),
+        HIT300 => v(&["hit300-0", "hit300"]),
         SPINNER_CIRCLE => v(&["spinner-circle"]),
         SPINNER_APPROACH => v(&["spinner-approachcircle"]),
         n if (DIGITS..DIGITS + 10).contains(&n) => {
@@ -389,5 +391,19 @@ mod tests {
         assert_eq!(regions[0].unwrap().size, [128.0, 128.0]);
         assert!(regions[1].is_none());
         assert_eq!(regions[2].unwrap().size, [10.0, 20.0]);
+    }
+
+    #[test]
+    fn judgements_prefer_the_animation() {
+        let dir = std::env::temp_dir().join(format!("osr-skin-anim-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // A blank hit100.png beside a real first frame, as some skins ship it.
+        RgbaImage::new(1, 1).save(dir.join("hit100.png")).unwrap();
+        RgbaImage::from_pixel(40, 20, image::Rgba([0, 255, 0, 255]))
+            .save(dir.join("hit100-0.png"))
+            .unwrap();
+        let skin = Skin::load(&dir, false).unwrap();
+        assert_eq!(skin.regions[tex::HIT100].unwrap().size, [40.0, 20.0]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -63,6 +63,17 @@ pub fn render(
     let mut enc = Encoder::spawn(out, settings)?;
     let started = Instant::now();
     let mut last_report = Instant::now();
+    // Frames handed to ffmpeg so far: the renderer returns them a little late.
+    let mut pushed = 0u64;
+    let mut push = |enc: &mut Encoder, mut f: Vec<u8>| -> Result<()> {
+        if settings.transitions.is_some()
+            && let Some(l) = crate::edit::look(pushed, frames, settings.fps)
+        {
+            crate::edit::apply(&mut f, settings.width, settings.height, l);
+        }
+        pushed += 1;
+        enc.push(f)
+    };
     for i in 0..frames {
         let n = renderer.blur_samples;
         let subs: Vec<_> = match hook {
@@ -75,7 +86,7 @@ pub fn render(
             }
         };
         for f in renderer.submit(&subs)? {
-            enc.push(f)?;
+            push(&mut enc, f)?;
         }
         if last_report.elapsed().as_secs_f64() >= 1.0 {
             last_report = Instant::now();
@@ -83,7 +94,7 @@ pub fn render(
         }
     }
     for f in renderer.finish()? {
-        enc.push(f)?;
+        push(&mut enc, f)?;
     }
     enc.finish()?;
     let summary = Summary {

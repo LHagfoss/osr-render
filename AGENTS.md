@@ -15,7 +15,9 @@ stands is in `PROGRESS.md`.
 Context does not survive between sessions; these files do.
 
 1. **Start:** read `PROGRESS.md` first, then the milestone you are on in
-   `PROJECT_PLAN.md`. Do not re-derive decisions already recorded in the
+   `PROJECT_PLAN.md`, then `LOG.md` in the main checkout (local,
+   gitignored: uploads, accounts, open questions for the user; add a dated
+   line when you do something there, never secrets). Do not re-derive decisions already recorded in the
    Decisions log.
 2. **During:** when you make a non-obvious choice (a formula, an offset, a
    crate API quirk, a ffmpeg flag), add one line to `PROGRESS.md` ›

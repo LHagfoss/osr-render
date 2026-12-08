@@ -11,6 +11,8 @@ use super::difficulty::FADE_OUT;
 const HIT_FADE: f64 = 240.0;
 /// Missed circles fade out over this long.
 const MISS_FADE: f64 = 100.0;
+/// How long a later reverse arrow takes to fade in (map ms).
+const REVERSE_FADE_IN_MS: f64 = 100.0;
 
 impl Scene {
     /// @1x skin pixels → output pixels for playfield objects (hitcircle.png is 128 px).
@@ -318,12 +320,14 @@ impl Scene {
         if tracking {
             match self.tex(tex::FOLLOW, c, self.obj_scale(), [1.0, 1.0, 1.0, fade], 0.0) {
                 Some(s) => out.push(s),
-                None => out.push(follow_ring(c, r, fade)),
+                None => out.extend(follow_ring(c, r, fade)),
             }
         }
     }
 
-    /// Arrows at the ends the ball will still turn around at.
+    /// The arrow at the end of the current span, if the ball turns around there.
+    /// Like osu!, only the next arrow shows: later ones appear when the ball
+    /// reaches the previous end, fading in over a short moment.
     fn push_reverse_arrows(
         &self,
         out: &mut Vec<Sprite>,
@@ -350,22 +354,32 @@ impl Scene {
         }
         let r = self.radius_osu * self.pf.scale;
         let ends = [(pts[pts.len() - 1], pts[pts.len() - 2]), (pts[0], pts[1])];
-        // An arrow sits at the end of each span except the last; show the next one or two.
-        for s in current..(spans - 1).min(current + 2) {
-            let (at, toward) = ends[(s % 2) as usize];
-            let dir = Vec2::new(toward.x - at.x, toward.y - at.y);
-            let len = (dir.x * dir.x + dir.y * dir.y).sqrt().max(1e-3);
-            let c = self.px(at);
-            let rot = dir.y.atan2(dir.x);
-            match self.tex(tex::REVERSE, c, self.obj_scale(), [1.0, 1.0, 1.0, a], rot) {
-                Some(sp) => out.push(sp),
-                None => {
-                    out.push(
-                        Sprite::circle(kind::REVERSE, c, r * 0.6, [1.0, 1.0, 1.0, a])
-                            .with_params([dir.x / len, dir.y / len, 0.0, 0.0]),
-                    )
-                }
-            }
+        // An arrow sits at the end of each span except the last.
+        if current + 1 >= spans {
+            return;
+        }
+        let s = current;
+        let a = if s == 0 {
+            a
+        } else {
+            let since = t - (o.t + span_dur * s as f64);
+            a * (since / REVERSE_FADE_IN_MS.min(span_dur / 2.0)).clamp(0.0, 1.0) as f32
+        };
+        let (at, toward) = ends[(s % 2) as usize];
+        let dir = Vec2::new(toward.x - at.x, toward.y - at.y);
+        let len = (dir.x * dir.x + dir.y * dir.y).sqrt().max(1e-3);
+        let c = self.px(at);
+        let rot = dir.y.atan2(dir.x);
+        match self.tex(tex::REVERSE, c, self.obj_scale(), [1.0, 1.0, 1.0, a], rot) {
+            Some(sp) => out.push(sp),
+            None => out.push(
+                Sprite::circle(kind::REVERSE, c, r * 0.6, [1.0, 1.0, 1.0, a]).with_params([
+                    dir.x / len,
+                    dir.y / len,
+                    0.0,
+                    0.0,
+                ]),
+            ),
         }
     }
 
@@ -396,15 +410,13 @@ impl Scene {
     }
 }
 
-/// Follow circle for skins without one (or with a blank one): a white ring
-/// about the size of osu!'s default, 2x the circle radius.
-fn follow_ring(c: [f32; 2], r: f32, fade: f32) -> Sprite {
+/// Follow circle for skins without one (or with a blank one): a light disc
+/// with a bold white ring, about the size of osu!'s default (2x the circle
+/// radius), so it reads on a phone screen.
+fn follow_ring(c: [f32; 2], r: f32, fade: f32) -> [Sprite; 2] {
     let rr = r * 2.0;
-    super::keys::shape(
-        c,
-        [rr, rr],
-        rr,
-        (r * 0.1).max(2.0),
-        [1.0, 1.0, 1.0, 0.85 * fade],
-    )
+    let shape = |outline: f32, a: f32| {
+        super::keys::shape(c, [rr, rr], rr, outline, [1.0, 1.0, 1.0, a * fade])
+    };
+    [shape(0.0, 0.12), shape((r * 0.16).max(3.0), 0.9)]
 }
