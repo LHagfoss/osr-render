@@ -143,7 +143,9 @@ result screen), `--no-background`, `--no-audio`
 hit error bar or result screen), `--start/--end <map ms>` (clip),
 `--around-miss [s]`, `--max-seconds <s>` (cut a longer video to its best
 stretch, see the short section; not with `--start/--end/--around-miss`),
-`--hook <s>` (open with the frozen result screen), `--facecam <video>` and
+`--hook <s>` (open with the frozen result screen), `--hook-text`/`--no-hook-text`
+(big "1037pp • 99.11% • FC" / "+DTHD • 8.86 stars" text over the first ~2 s;
+preset `[edit] hook_text`, on for yt-short), `--facecam <video>` and
 `--facecam-offset <s>` (see the short section), `--no-sidecar`, `--no-thumbnail`,
 `--debug-frame <ms|mid|obj:N|intro:MS|result:MS>` (one PNG into `debug/` instead of a
 video; `intro:2500` = 2.5 s into the intro, `result:2500` = 2.5 s into the result screen),
@@ -196,7 +198,8 @@ extends = "nomod"
 [hud]    # combo, accuracy, pp, judgements, show_300, judgement_size, score, keys,
          # hit_error, progress, progress_time, intro_screen, intro_seconds, result_screen, result_seconds
 [audio]  # music, music_volume, hitsounds, hitsound_volume, hitsound_source (skin|map), offset_ms
-[edit]   # transitions (zoom/flash cut in, fade out), transition_sound (whoosh volume, 0 = off)
+[edit]   # transitions (zoom/flash cut in, fade out), transition_sound (whoosh volume, 0 = off),
+         # hook_text (big pp / acc / FC / mods / stars text over the first ~2 s)
 ```
 
 Built-ins: `preview`, `default`, `final`, `tiktok`, `yt-short`.
@@ -257,9 +260,10 @@ osr-render --json publish youtube out/<play>/youtube-short/ out/<play>/youtube-v
   `yt-short` (YouTube Short), `video` (normal YouTube video); `all` makes
   the three (no `-o`/`--preset`). Render flags (`--skin`, ...) apply to all.
 - `yt-short`: `yt-short` preset (9:16, 16x blur, no intro, no result
-  screen, `[edit] transitions`), the best stretch of at most 58 s
+  screen, `[edit] transitions`, `[edit] hook_text`), the best stretch of at most 58 s
   (`--max-seconds` overrides; YouTube blocks a claimed Short over a
-  minute), zoom-and-flash cut in with a whoosh, push-in fade to black with
+  minute), zoom-and-flash cut in with a whoosh, the play's pp, accuracy,
+  FC/misses, mods and stars in big text for the first ~2 s, push-in fade to black with
   a rising swell, music faded. `cover.jpg` is the TikTok cover from `../tiktok/` when that was rendered first (`all` does), else a frame 40% in.
 - **Test one before a batch**: render and upload ONE video, let the user
   check it, then the rest, spread over days.
