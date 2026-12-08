@@ -50,6 +50,7 @@ const SLIDER_BODY: u32 = 13u;
 const TEXTURE: u32 = 14u;
 const SHAPE: u32 = 15u;
 const OVERLAY: u32 = 16u;
+const SECTOR: u32 = 17u;
 
 @vertex
 fn vs(@builtin(vertex_index) vi: u32, inst: Inst) -> VOut {
@@ -185,6 +186,14 @@ fn fs(in: VOut) -> @location(0) vec4<f32> {
             let uv = (p - (g.size - dims * scale) * 0.5) / (dims * scale);
             rgb = textureSampleLevel(background, atlas_sampler, uv, 0.0).rgb * in.color.rgb;
             cov = 1.0;
+        }
+        case SECTOR: {
+            let angle = atan2(in.local.x, -in.local.y + 0.00001);
+            let turn = fract(angle / 6.2831853 + 1.0);
+            let fraction = in.params.x;
+            if fraction >= 1.0 || turn <= fraction {
+                cov = clamp(0.5 + r - d, 0.0, 1.0);
+            }
         }
         case SHAPE: {
             // Rounded rectangle: params.x corner radius, params.y outline width (0 = filled).
