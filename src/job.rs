@@ -60,6 +60,7 @@ fn settings(args: &RenderArgs, mods: &[String]) -> Result<(String, Preset)> {
             &mut h.score,
             &mut h.keys,
             &mut h.hit_error,
+            &mut h.map_card,
             &mut h.intro_screen,
             &mut h.result_screen,
         ] {
@@ -349,6 +350,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
         score: p.hud.score.unwrap(),
         keys: p.hud.keys.unwrap(),
         hit_error: p.hud.hit_error.unwrap(),
+        map_card: p.hud.map_card.unwrap_or(true),
         intro_ms,
         result_ms,
         cursor_size: p.look.cursor_size.unwrap(),
