@@ -90,7 +90,7 @@ impl Scene {
             ProgressMode::Bar => {
                 let portrait = self.layout.aspect == Aspect::Portrait;
                 let y = if portrait {
-                    self.height * 0.787
+                    self.height * 0.797
                 } else {
                     self.height - 5.0 * ui
                 };
@@ -119,7 +119,8 @@ impl Scene {
                         fill,
                     ));
                 }
-                [self.width * 0.72, y - 8.0 * ui]
+                let label_x = self.width * if portrait { 0.35 } else { 0.72 };
+                [label_x, y - 10.0 * ui]
             }
         };
         if let Some(label) = label {
