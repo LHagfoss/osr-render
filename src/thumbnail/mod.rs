@@ -58,6 +58,7 @@ pub fn rect(part: Part) -> [f32; 4] {
         Part::Pp => [820.0, 520.0, 460.0, 126.0],
         Part::Score => [820.0, 646.0, 460.0, 50.0],
         Part::Badge => [6.0, 4.0, 420.0, 64.0],
+        Part::MapCover => [0.0, 0.0, 64.0, 64.0],
         Part::IntroBanner | Part::IntroTitle | Part::IntroStats | Part::IntroMeta => {
             intro::rect(part)
         }
@@ -208,6 +209,11 @@ fn draw_part(c: &mut Canvas, part: Part, sum: &Summary, info: &Info) {
                 );
             }
         }
+        Part::MapCover => {
+            if let Some(bg) = &info.background {
+                c.rounded_image(bg, [0.0, 0.0, 64.0, 64.0], 9.0);
+            }
+        }
         Part::Badge => {
             let (x, y, size) = (12.0, 9.0, 44.0);
             let name_x = match &info.avatar {
@@ -275,6 +281,7 @@ pub fn layers(sum: &Summary, info: &Info, k: f32) -> Vec<(Part, Canvas)> {
     Part::ALL
         .iter()
         .chain(&[Part::Badge])
+        .chain(info.background.is_some().then_some(&Part::MapCover))
         .map(|&part| {
             let mut c = Canvas::new(rect(part), k);
             draw_part(&mut c, part, sum, info);

@@ -83,6 +83,10 @@ pub struct HudCfg {
     pub keys: Option<bool>,
     /// Hit error bar with unstable rate.
     pub hit_error: Option<bool>,
+    /// 16:9: a small map card (title, difficulty, stars, mods, mapper)
+    /// bottom-right, under the 300/100/50/miss row. Portrait has its own
+    /// title block.
+    pub map_card: Option<bool>,
     /// Animated map-stats intro before gameplay.
     pub intro_screen: Option<bool>,
     pub intro_seconds: Option<f32>,
@@ -175,6 +179,7 @@ impl Preset {
             score,
             keys,
             hit_error,
+            map_card,
             intro_screen,
             intro_seconds,
             result_screen,
@@ -239,6 +244,7 @@ pub fn builtin_default() -> Preset {
             score: Some(true),
             keys: Some(true),
             hit_error: Some(true),
+            map_card: Some(true),
             intro_screen: Some(true),
             intro_seconds: Some(5.0),
             result_screen: Some(true),

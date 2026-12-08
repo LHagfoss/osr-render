@@ -18,6 +18,8 @@ pub enum Part {
     Score,
     /// The HUD's small avatar and name (not part of the result screen).
     Badge,
+    /// The map's cover art, a rounded square for the 16:9 HUD map card.
+    MapCover,
     /// Map-only intro card layers shown before gameplay starts.
     IntroBanner,
     IntroTitle,
@@ -137,6 +139,7 @@ impl Scene {
         for c in &self.card {
             let start = match c.part {
                 Part::Badge
+                | Part::MapCover
                 | Part::IntroBanner
                 | Part::IntroTitle
                 | Part::IntroStats

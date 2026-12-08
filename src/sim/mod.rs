@@ -175,6 +175,8 @@ pub struct Look {
     pub keys: bool,
     /// Hit error bar with UR.
     pub hit_error: bool,
+    /// 16:9 map card bottom-right.
+    pub map_card: bool,
     /// Length of the map-stats intro before gameplay (real ms); 0 = none.
     pub intro_ms: f64,
     /// Length of the result screen (real ms); 0 = none.
@@ -200,6 +202,7 @@ impl Default for Look {
             score: true,
             keys: true,
             hit_error: true,
+            map_card: true,
             intro_ms: 0.0,
             result_ms: 0.0,
             cursor_size: 1.0,

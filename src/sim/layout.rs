@@ -39,6 +39,8 @@ pub struct Layout {
     pub keys: [f32; 2],
     /// Map title block (portrait only): left edge, top.
     pub info: Option<[f32; 2]>,
+    /// Map card (landscape only): right edge, bottom.
+    pub map_card: Option<[f32; 2]>,
     /// Portrait only: darken outside this vertical span (playfield top, bottom).
     pub dim_outside: Option<[f32; 2]>,
     /// Face cam box `[x, y, w, h]` (4:3, even px) when one is shown.
@@ -67,6 +69,7 @@ impl Layout {
             hit_error: [w / 2.0, h - 26.0 * ui],
             keys: [w - m, h / 2.0],
             info: None,
+            map_card: Some([w - m, h - m]),
             dim_outside: None,
             facecam: None,
         }
@@ -103,6 +106,7 @@ impl Layout {
             keys: [w * BUTTONS_X - m, row(2.0)],
             stats: [w - m, h * 0.075],
             info: Some([m, h * 0.075]),
+            map_card: None,
             dim_outside: Some([pf_top, pf_bottom]),
             facecam: None,
         }

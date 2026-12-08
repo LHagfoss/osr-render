@@ -243,17 +243,99 @@ impl Scene {
         if let Some(c) = self.card.iter().find(|c| c.part == Part::Badge) {
             out.push(super::result::overlay(c, c.center, 1.0, alpha));
         }
+        // 16:9 map card bottom-right; the counts row sits on top of it.
+        let mut counts = self.layout.counts;
+        if self.look.map_card
+            && let Some(anchor) = self.layout.map_card
+        {
+            let top = self.draw_map_card(out, anchor, alpha);
+            counts[1] = top - 6.0 * self.ui - 17.0 * self.ui / 2.0;
+        }
         if self.look.keys {
-            self.draw_counts(out, cur, alpha);
+            self.draw_counts(out, cur, counts, alpha);
         }
     }
 
-    /// Running 300/100/50/miss as one row, bottom-right.
-    fn draw_counts(&self, out: &mut Vec<Sprite>, cur: super::judge::State, alpha: f32) {
+    /// Title, `[diff]  stars  +mods` and `artist - mapped by` in a soft
+    /// rounded panel whose bottom-right corner is `[right, bottom]`.
+    /// Returns the panel's top edge.
+    fn draw_map_card(&self, out: &mut Vec<Sprite>, [right, bottom]: [f32; 2], alpha: f32) -> f32 {
+        let ui = self.ui;
+        let map = &self.map;
+        let mut diff = format!("[{}]", map.version);
+        if let Some(s) = self.stars {
+            diff.push_str(&format!("  {s:.2}*"));
+        }
+        if !self.mods.acronyms.is_empty() {
+            diff.push_str(&format!("  +{}", self.mods.acronyms));
+        }
+        let lines = [
+            (map.title.clone(), 17.0, 1.0),
+            (diff, 13.0, 0.78),
+            (
+                format!("{} - mapped by {}", map.artist, map.creator),
+                11.0,
+                0.55,
+            ),
+        ];
+        let pad = 9.0 * ui;
+        let max_w = self.width * 0.3;
+        let f = font::get();
+        let fitted: Vec<(String, f32, f32)> = lines
+            .into_iter()
+            .map(|(s, h, grey)| (text::fit(&s, h * ui, max_w), h, grey))
+            .collect();
+        let text_w = fitted
+            .iter()
+            .map(|(s, h, _)| f.width(s, h * ui))
+            .fold(0.0, f32::max);
+        let text_h: f32 = fitted.iter().map(|(_, h, _)| h * ui * 1.25).sum();
+        let inner_h = text_h - 0.25 * 11.0 * ui;
+        // The map's cover art, a square as tall as the text, left of it.
+        let cover = self.card.iter().find(|c| c.part == Part::MapCover);
+        let cover_w = cover.map_or(0.0, |_| inner_h + 10.0 * ui);
+        let (w, h) = (text_w + cover_w + 2.0 * pad, inner_h + 2.0 * pad);
+        let top = bottom - h;
+        out.push(super::keys::shape(
+            [right - w / 2.0, bottom - h / 2.0],
+            [w / 2.0, h / 2.0],
+            7.0 * ui,
+            0.0,
+            [0.0, 0.0, 0.0, 0.42 * alpha],
+        ));
+        if let Some(c) = cover {
+            let center = [right - w + pad + inner_h / 2.0, top + pad + inner_h / 2.0];
+            out.push(super::result::overlay(
+                c,
+                center,
+                inner_h / (2.0 * c.half[1]),
+                alpha,
+            ));
+        }
+        let mut y = top + pad;
+        for (s, lh, grey) in &fitted {
+            self.hud_text(
+                out,
+                s,
+                [right - pad, y + lh * ui / 2.0],
+                Style::new(*lh, [*grey, *grey, *grey, alpha], 1),
+            );
+            y += lh * ui * 1.25;
+        }
+        top
+    }
+
+    /// Running 300/100/50/miss as one row ending at `[right, centre y]`.
+    fn draw_counts(
+        &self,
+        out: &mut Vec<Sprite>,
+        cur: super::judge::State,
+        [mut x, y]: [f32; 2],
+        alpha: f32,
+    ) {
         let ui = self.ui;
         let f = font::get();
         let (lh, nh) = (12.0 * ui, 17.0 * ui);
-        let [mut x, y] = self.layout.counts;
         let counts = [cur.n300, cur.n100, cur.n50, cur.misses];
         for ((label, [r, g, b]), v) in JUDGEMENT_COLORS.iter().zip(counts).rev() {
             let dim = if v == 0 { 0.45 } else { 1.0 };

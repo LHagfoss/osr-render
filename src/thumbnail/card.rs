@@ -42,6 +42,8 @@ fn portrait_pos(part: Part, size: (u32, u32), width: u32, height: u32) -> [f32; 
         Part::Map => [50.0 * k, 900.0 * k],
         Part::Row => [50.0 * k, 1100.0 * k],
         Part::Counts => [50.0 * k, 1210.0 * k],
+        // Only the 16:9 HUD uses the cover; it places it itself.
+        Part::MapCover => [0.0, 0.0],
         Part::Badge => {
             let l = Layout::new(width, height);
             [14.0 * l.ui, l.keys[1] - ph / 2.0]
@@ -154,7 +156,10 @@ mod tests {
         // 9:16: every layer inside the frame and clear of TikTok's top 7% and
         // bottom 20%; the badge is the exception (it is HUD, beside the keys).
         let (_, parts) = build(&sum, &info, None, 1080, 1920);
-        for p in parts.iter().filter(|p| p.part != Part::Badge) {
+        for p in parts
+            .iter()
+            .filter(|p| !matches!(p.part, Part::Badge | Part::MapCover))
+        {
             let (l, r) = (p.center[0] - p.half[0], p.center[0] + p.half[0]);
             let (t, b) = (p.center[1] - p.half[1], p.center[1] + p.half[1]);
             assert!(l >= 0.0 && r <= 1080.0, "{:?} x {l}..{r}", p.part);

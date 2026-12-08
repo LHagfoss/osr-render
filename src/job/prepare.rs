@@ -122,6 +122,7 @@ fn settings(args: &RenderArgs, mods: &[String]) -> Result<(String, Preset)> {
             &mut h.score,
             &mut h.keys,
             &mut h.hit_error,
+            &mut h.map_card,
             &mut h.intro_screen,
             &mut h.result_screen,
         ] {
@@ -385,6 +386,7 @@ pub fn prepare(loaded: Loaded, args: &RenderArgs, offline: bool) -> Result<Prepa
         score: p.hud.score.unwrap(),
         keys: p.hud.keys.unwrap(),
         hit_error: p.hud.hit_error.unwrap(),
+        map_card: p.hud.map_card.unwrap_or(true),
         intro_ms: timing.intro_ms,
         result_ms: timing.result_ms,
         cursor_size: p.look.cursor_size.unwrap(),
@@ -428,7 +430,7 @@ pub fn prepare(loaded: Loaded, args: &RenderArgs, offline: bool) -> Result<Prepa
     // The play card: the thumbnail, the result screen's layers, the map-stats
     // intro layers and the HUD's player badge.
     let want_thumb = !args.no_thumbnail && args.debug_frame.is_none();
-    let want_cover = want_thumb || timing.intro_ms > 0.0;
+    let want_cover = want_thumb || timing.intro_ms > 0.0 || p.hud.map_card.unwrap_or(true);
     let card = Card {
         assets: thumbnail::Assets::load(&thumbnail::mods::split(&final_sum.mods), offline),
         background: want_cover
