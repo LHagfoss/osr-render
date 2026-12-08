@@ -199,7 +199,8 @@ extends = "nomod"
          # hit_error, progress, progress_time, intro_screen, intro_seconds, result_screen, result_seconds
 [audio]  # music, music_volume, hitsounds, hitsound_volume, hitsound_source (skin|map), offset_ms
 [edit]   # transitions (zoom/flash cut in, fade out), transition_sound (whoosh volume, 0 = off),
-         # hook_text (big pp / acc / FC / mods / stars text over the first ~2 s)
+         # hook_text (big pp / acc / FC / mods / stars text over the first ~2 s),
+         # beat_pulse (playfield zoom bump on each beat during kiai)
 ```
 
 Built-ins: `preview`, `default`, `final`, `tiktok`, `yt-short`.
@@ -260,10 +261,11 @@ osr-render --json publish youtube out/<play>/youtube-short/ out/<play>/youtube-v
   `yt-short` (YouTube Short), `video` (normal YouTube video); `all` makes
   the three (no `-o`/`--preset`). Render flags (`--skin`, ...) apply to all.
 - `yt-short`: `yt-short` preset (9:16, 16x blur, no intro, no result
-  screen, `[edit] transitions`, `[edit] hook_text`), the best stretch of at most 58 s
+  screen, `[edit] transitions`, `hook_text`, `beat_pulse`), the best stretch of at most 58 s
   (`--max-seconds` overrides; YouTube blocks a claimed Short over a
   minute), zoom-and-flash cut in with a whoosh, the play's pp, accuracy,
-  FC/misses, mods and stars in big text for the first ~2 s, push-in fade to black with
+  FC/misses, mods and stars in big text for the first ~2 s, a small
+  playfield zoom on each beat in kiai sections, push-in fade to black with
   a rising swell, music faded. `cover.jpg` is the TikTok cover from `../tiktok/` when that was rendered first (`all` does), else a frame 40% in.
 - **Test one before a batch**: render and upload ONE video, let the user
   check it, then the rest, spread over days.

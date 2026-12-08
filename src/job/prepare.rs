@@ -401,6 +401,7 @@ pub fn prepare(loaded: Loaded, args: &RenderArgs, offline: bool) -> Result<Prepa
         result_ms: timing.result_ms,
         cursor_size: p.look.cursor_size.unwrap(),
         beatmap_colors: p.look.beatmap_colors.unwrap(),
+        beat_pulse: p.edit.beat_pulse.unwrap(),
     };
     let view = skin.as_ref().map(|s| SkinView {
         regions: s.regions.clone(),
