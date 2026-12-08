@@ -79,20 +79,77 @@ pub fn credentials() -> Option<Credentials> {
     })
 }
 
+/// One `KEY=VALUE` line's value (quotes and `export ` stripped).
+fn env_value(text: &str, key: &str) -> Option<String> {
+    text.lines().find_map(|l| {
+        let l = l.trim().trim_start_matches("export ");
+        let (k, v) = l.split_once('=')?;
+        (k.trim() == key)
+            .then(|| v.trim().trim_matches(|c| c == '"' || c == '\'').to_string())
+            .filter(|v| !v.is_empty())
+    })
+}
+
 fn parse_env(text: &str) -> Option<Credentials> {
-    let get = |key: &str| {
-        text.lines().find_map(|l| {
-            let l = l.trim().trim_start_matches("export ");
-            let (k, v) = l.split_once('=')?;
-            (k.trim() == key)
-                .then(|| v.trim().trim_matches(|c| c == '"' || c == '\'').to_string())
-                .filter(|v| !v.is_empty())
+    Some(Credentials {
+        client_id: env_value(text, "OSU_CLIENT_ID")?,
+        client_secret: env_value(text, "OSU_CLIENT_SECRET")?,
+    })
+}
+
+/// TikTok developer app (Login Kit + Content Posting API).
+#[derive(Clone)]
+pub struct TiktokApp {
+    pub client_key: String,
+    pub client_secret: String,
+}
+
+/// `TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET` from the environment, else the
+/// first of the credentials files or the repo's `.env` that has both. Never log
+/// the result.
+pub fn tiktok_app() -> Option<TiktokApp> {
+    let parse = |text: &str| {
+        Some(TiktokApp {
+            client_key: env_value(text, "TIKTOK_CLIENT_KEY")?,
+            client_secret: env_value(text, "TIKTOK_CLIENT_SECRET")?,
         })
     };
-    Some(Credentials {
-        client_id: get("OSU_CLIENT_ID")?,
-        client_secret: get("OSU_CLIENT_SECRET")?,
-    })
+    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+    if let (Some(client_key), Some(client_secret)) =
+        (env("TIKTOK_CLIENT_KEY"), env("TIKTOK_CLIENT_SECRET"))
+    {
+        return Some(TiktokApp {
+            client_key,
+            client_secret,
+        });
+    }
+    credential_files()
+        .into_iter()
+        .chain([home().join(".env")])
+        .find_map(|p| parse(&std::fs::read_to_string(p).ok()?))
+}
+
+/// Desktop OAuth credentials for the YouTube Data API.
+pub fn youtube_app() -> Option<Credentials> {
+    let env = |key| std::env::var(key).ok().filter(|v| !v.trim().is_empty());
+    if let (Some(client_id), Some(client_secret)) =
+        (env("YOUTUBE_CLIENT_ID"), env("YOUTUBE_CLIENT_SECRET"))
+    {
+        return Some(Credentials {
+            client_id,
+            client_secret,
+        });
+    }
+    credential_files()
+        .into_iter()
+        .chain([home().join(".env")])
+        .find_map(|path| {
+            let text = std::fs::read_to_string(path).ok()?;
+            Some(Credentials {
+                client_id: env_value(&text, "YOUTUBE_CLIENT_ID")?,
+                client_secret: env_value(&text, "YOUTUBE_CLIENT_SECRET")?,
+            })
+        })
 }
 
 #[cfg(test)]

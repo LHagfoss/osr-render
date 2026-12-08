@@ -2,6 +2,7 @@
 //! mixes with the music. Samples come from the beatmap folder (custom indexes), then
 //! the skin; each file is decoded once with ffmpeg.
 
+pub mod sfx;
 pub mod sync;
 
 use std::collections::HashMap;
@@ -186,6 +187,8 @@ pub struct MixParams {
     pub clock_rate: f64,
     pub duration_s: f64,
     pub volume: f32,
+    /// Extra sounds (transition whooshes): video seconds, interleaved PCM, gain.
+    pub sfx: Vec<(f64, Vec<f32>, f32)>,
 }
 
 /// Mix all hitsounds into a WAV at `out`. Returns how many sounds were placed and
@@ -234,6 +237,14 @@ pub fn render_track(
             *d += s * gain;
         }
         placed += 1;
+    }
+    for (secs, pcm, gain) in &p.sfx {
+        let at = (secs.max(0.0) * SAMPLE_RATE as f64) as usize * CHANNELS;
+        if let Some(dst) = buf.get_mut(at..) {
+            for (d, s) in dst.iter_mut().zip(pcm) {
+                *d += s * gain;
+            }
+        }
     }
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir)?;

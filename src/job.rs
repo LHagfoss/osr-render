@@ -540,7 +540,22 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
     let mut hitsound_info = Value::Null;
     for (path, range) in &jobs {
         let frames = video::frame_count(range, fps, rate);
-        let hitsound_track = if p.audio.hitsounds.unwrap() {
+        let video_s = frames as f64 / fps as f64;
+        let transitions = p.edit.transitions.unwrap() && args.around_miss.is_none();
+        let sfx_gain = p.edit.transition_sound.unwrap().max(0.0) * 0.4;
+        let sfx = if transitions && sfx_gain > 0.0 {
+            vec![
+                (0.0, audio::sfx::whoosh_in(), sfx_gain),
+                (
+                    (video_s - crate::edit::OUT_S).max(0.0),
+                    audio::sfx::whoosh_out(crate::edit::OUT_S),
+                    sfx_gain * 0.6,
+                ),
+            ]
+        } else {
+            Vec::new()
+        };
+        let hitsound_track = if p.audio.hitsounds.unwrap() || !sfx.is_empty() {
             let tmp = config::cache_dir()
                 .join("tmp")
                 .join(format!("hitsounds-{}.wav", std::process::id()));
@@ -554,8 +569,14 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
                 &audio::MixParams {
                     start_ms: range.start,
                     clock_rate: rate,
-                    duration_s: frames as f64 / fps as f64,
-                    volume: p.audio.hitsound_volume.unwrap(),
+                    duration_s: video_s,
+                    // Silent hits when only the transition sounds are wanted.
+                    volume: if p.audio.hitsounds.unwrap() {
+                        p.audio.hitsound_volume.unwrap()
+                    } else {
+                        0.0
+                    },
+                    sfx,
                 },
                 &tmp,
             )
@@ -595,6 +616,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
             hitsounds: hitsound_track.as_ref().map(|w| w.0.clone()),
             log_dir: config::debug_dir(),
             lead_s: hook.map_or(0.0, |h| h.frames as f64 / fps as f64),
+            transitions: transitions.then_some(video_s),
             facecam: cam.as_ref().map(|(path, rect, synced)| {
                 let hook_s = hook.map_or(0.0, |h| h.frames as f64 / fps as f64);
                 crate::facecam::overlay(path.clone(), *rect, *synced, range.start, rate, hook_s)

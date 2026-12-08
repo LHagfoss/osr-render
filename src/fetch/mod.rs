@@ -1,6 +1,7 @@
 //! The only module that touches the network. Every download is cached under `cache/`.
 
 pub mod api;
+pub mod tiktok;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -226,3 +227,6 @@ mod tests {
         assert_eq!(score_id_from_filename(Path::new("Player - song.osr")), None);
     }
 }
+
+mod oauth;
+pub mod youtube;

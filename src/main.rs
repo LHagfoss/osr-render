@@ -1,6 +1,8 @@
 mod audio;
+mod caption;
 mod config;
 mod debug_frame;
+mod edit;
 mod encode;
 mod facecam;
 mod fetch;
@@ -8,6 +10,7 @@ mod font;
 mod job;
 mod outputs;
 mod parser;
+mod publish;
 mod render;
 mod short;
 mod sim;
@@ -23,6 +26,7 @@ use clap::{Args, Parser, Subcommand};
 use serde_json::json;
 
 use parser::{Beatmap, Replay};
+use publish::{AuthCmd, PublishCmd};
 
 /// Headless osu! replay renderer. Built for agents: never prompts, `--json` for machine output.
 #[derive(Parser)]
@@ -57,6 +61,27 @@ enum Cmd {
         #[command(flatten)]
         args: RenderArgs,
     },
+    /// YouTube Shorts folder out/shorts-youtube/<score id>/: 9:16 (yt-short preset), straight into the best <= 58 s with transitions, no intro or result screen; cover.jpg, caption.txt, post.json. -o sets the folder.
+    YtShort {
+        replay: PathBuf,
+        #[command(flatten)]
+        args: RenderArgs,
+    },
+    /// All three templates from one replay, in a row: short, yt-short, video (default folders).
+    All {
+        replay: PathBuf,
+        #[command(flatten)]
+        args: RenderArgs,
+    },
+    /// YouTube video folder out/videos/<score id>/: the full play in 16:9 (final preset), video.jpg thumbnail, caption.txt, post.json. -o sets the folder.
+    Video {
+        replay: PathBuf,
+        #[command(flatten)]
+        args: RenderArgs,
+    },
+    /// Rewrite caption.txt and post.json's caption in short folders from video.json
+    /// with the current [caption] template (config.toml), without rendering.
+    Caption { folders: Vec<PathBuf> },
     /// Render several replays in a row with the same options.
     Batch {
         replays: Vec<PathBuf>,
@@ -73,19 +98,19 @@ enum Cmd {
         #[command(subcommand)]
         cmd: SkinCmd,
     },
-    /// osu! API credentials (OSU_CLIENT_ID / OSU_CLIENT_SECRET in credentials.env).
+    /// osu! API credentials (OSU_CLIENT_ID / OSU_CLIENT_SECRET in credentials.env)
+    /// and social platform logins.
     Auth {
         #[command(subcommand)]
         cmd: AuthCmd,
     },
+    /// Send a short folder somewhere (nothing is posted publicly).
+    Publish {
+        #[command(subcommand)]
+        cmd: PublishCmd,
+    },
     /// Check ffmpeg, the encoder, the GPU, API credentials and directories.
     Doctor,
-}
-
-#[derive(Subcommand)]
-enum AuthCmd {
-    /// Whether credentials are set and osu! accepts them (never prints them).
-    Status,
 }
 
 #[derive(Subcommand)]
@@ -250,14 +275,15 @@ fn main() -> ExitCode {
     match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            let code = e
-                .chain()
-                .find_map(|c| c.downcast_ref::<Coded>())
-                .map_or(1, |c| c.0);
+            // `chain()` yields anyhow's context wrappers, which never downcast to
+            // `Coded`; `Error::downcast_ref` looks through every context layer.
+            let coded = e.downcast_ref::<Coded>().map(|c| c.0);
+            let code = coded.unwrap_or(1);
+            let marker = coded.map(|c| Coded(c).to_string());
             let msg = e
                 .chain()
-                .filter(|c| c.downcast_ref::<Coded>().is_none())
                 .map(|c| c.to_string())
+                .filter(|m| Some(m) != marker.as_ref())
                 .collect::<Vec<_>>()
                 .join(": ");
             if json {
@@ -274,6 +300,12 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> Result<()> {
+    let cmd_kind = match &cli.cmd {
+        Cmd::YtShort { .. } => Some(short::Kind::YtShort),
+        Cmd::Video { .. } => Some(short::Kind::Long),
+        Cmd::All { .. } => None,
+        _ => Some(short::Kind::TikTok),
+    };
     match cli.cmd {
         Cmd::Inspect { replay } => inspect(&replay, cli.json, cli.offline),
         Cmd::Fetch { replay } => {
@@ -298,10 +330,25 @@ fn run(cli: Cli) -> Result<()> {
             emit(cli.json, v, &human);
             Ok(())
         }
-        Cmd::Short { replay, args } => {
-            let v = short::short(&replay, &args, cli.json, cli.offline)?;
+        Cmd::Short { replay, args }
+        | Cmd::YtShort { replay, args }
+        | Cmd::Video { replay, args }
+        | Cmd::All { replay, args } => {
+            let (j, o) = (cli.json, cli.offline);
+            let v = match cmd_kind {
+                Some(kind) => short::make(&replay, &args, j, o, kind)?,
+                None => short::all(&replay, &args, j, o)?,
+            };
             let human = v["human"].as_str().unwrap_or("").to_string();
             emit(cli.json, v, &human);
+            Ok(())
+        }
+        Cmd::Caption { folders } => {
+            for dir in folders {
+                let v = short::recaption(&dir)?;
+                let human = v["human"].as_str().unwrap_or("").to_string();
+                emit(cli.json, v, &human);
+            }
             Ok(())
         }
         Cmd::Batch { replays, args } => job::batch(&replays, &args, cli.json, cli.offline),
@@ -310,6 +357,8 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Auth {
             cmd: AuthCmd::Status,
         } => auth_status(cli.json, cli.offline),
+        Cmd::Auth { cmd } => publish::auth(cmd, cli.json),
+        Cmd::Publish { cmd } => publish::dispatch(cmd, cli.json),
         Cmd::Doctor => doctor(cli.json),
     }
 }

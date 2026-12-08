@@ -78,8 +78,46 @@ osr-render --json short ~/Downloads/<replay>.osr      # tiktok preset, full map
 - It never posts anything. Show the user the cover and caption and let them
   decide. A folder whose `post.json` says `"status": "posted"` is never
   overwritten (error).
-- Music: say which song it is and that TikTok may mute copyrighted audio;
-  the user decides per map (e.g. `--no-audio` and pick a sound in the app).
+- Caption: line 1 hook (`460pp FC on <title> [<diff>] +DTHD`), line 2
+  details (acc, stars, map rank, player, artist/mapper), line 3 hashtags
+  (base + `#fullcombo` + per-mod + song words, max 6). The user's
+  `[caption]` table in `config.toml` overrides any part (`hook`, `details`,
+  `hashtags`, `mod_hashtags`, `fc_hashtags`, `song_hashtags`,
+  `max_hashtags`); a segment whose `{placeholder}` has no value is dropped.
+  Placeholders: `title version artist creator mods acc result pp stars
+  map_rank player combo max_combo misses grade`. Don't edit the user's
+  config; suggest the TOML.
+- `osr-render --json caption <folder>...` rewrites `caption.txt` and
+  `post.json`'s caption/hashtags from `video.json` with the current template,
+  without rendering (refused for `"posted"` folders).
+
+## Send a short to TikTok drafts
+
+```bash
+osr-render --json auth tiktok --check          # logged in? no network
+osr-render auth tiktok                         # user logs in in the browser (blocks ≤5 min)
+osr-render --json publish tiktok out/shorts/<id>
+osr-render --json publish tiktok --status out/shorts/<id>   # uploaded → drafted
+```
+
+- Only after the user approved that video. It goes to the `lagos_osu`
+  inbox/drafts, never public; the user pastes the caption (in the result's
+  `caption`) and posts from the app.
+- `auth tiktok` needs `TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET`
+  (environment, `credentials.env` or the repo `.env`; missing → exit 2, ask
+  through a secret prompt) and the redirect URI
+  `http://localhost:8723/callback` registered on the TikTok app. Run it in
+  the background and tell the user to log in; `--no-open` prints the URL
+  instead of opening it. The token is in `cache/tiktok/token.json`, refreshed
+  automatically; never read or print it.
+- `publish tiktok <folder>...` uploads `video.mp4` and waits up to 1 min.
+  TikTok often needs 10+ minutes, so `post.json` `"status"` is `"uploaded"`
+  until `osr-render --json publish tiktok --status <folder>...` sees
+  `tiktok_status: SEND_TO_USER_INBOX` and sets `"drafted"` (`"failed"` with
+  `fail_reason` if rejected). `post.json` › `tiktok` has `publish_id`; every
+  upload goes to `cache/tiktok/ledger.jsonl`. An `"uploaded"`, `"drafted"`
+  or `"posted"` folder is refused (exit 1) unless `--force`. Network/API
+  errors exit 3. Check `--status` later instead of polling in a loop.
 
 ### How the preset is chosen
 
@@ -151,7 +189,10 @@ extends = "nomod"
 [hud]    # combo, accuracy, pp, judgements, show_300, judgement_size, score, keys,
          # hit_error, intro_screen, intro_seconds, result_screen, result_seconds
 [audio]  # music, music_volume, hitsounds, hitsound_volume, offset_ms
+[edit]   # transitions (zoom/flash cut in, fade out), transition_sound (whoosh volume, 0 = off)
 ```
+
+Built-ins: `preview`, `default`, `final`, `tiktok`, `yt-short`.
 
 Unknown keys are an error. To create a preset, write a new file. Do not
 overwrite or delete the user's existing presets or `config.toml` without
@@ -178,6 +219,8 @@ osr-render --json skin add ~/Downloads/<skin>.osk --name <short-name>
   `OSU_CLIENT_SECRET` in the environment or in `credentials.env` (config dir
   or repo root). Never read or print that file; if credentials are missing,
   ask the user for them through a secret prompt, not chat.
+- `osr-render --json auth tiktok --check`: whether a TikTok login is stored
+  (`logged_in`, `scope`, expiry times; never the token).
 - `osr-render --json fetch <osr>`: download the map only.
 - `osr-render --json doctor`: checks ffmpeg, the encoder, the GPU and the
   osu! API credentials, and
@@ -189,3 +232,62 @@ osr-render --json skin add ~/Downloads/<skin>.osk --name <short-name>
   `debug/`.
 - Never delete or move the user's replays, skins (`.osk`) or files in
   `~/.config/osr-render/`.
+
+## Upload a private YouTube Short
+
+```sh
+osr-render --json auth youtube --check
+osr-render auth youtube
+osr-render --json publish youtube out/shorts/<id>
+osr-render --json publish youtube --cover-only out/shorts/<id>
+osr-render --json yt-short <replay>.osr        # out/shorts-youtube/<id>/
+osr-render --json video <replay>.osr           # out/videos/<id>/, 16:9 full play
+osr-render --json all <replay>.osr             # short + yt-short + video in a row
+osr-render --json publish youtube out/shorts-youtube/<id> out/videos/<id>
+```
+
+- Templates per replay: `short` (TikTok: hook, intro, result screen),
+  `yt-short` (YouTube Short), `video` (normal YouTube video); `all` makes
+  the three (no `-o`/`--preset`). Render flags (`--skin`, ...) apply to all.
+- `yt-short`: `yt-short` preset (9:16, 16x blur, no intro, no result
+  screen, `[edit] transitions`), the best stretch of at most 58 s
+  (`--max-seconds` overrides; YouTube blocks a claimed Short over a
+  minute), zoom-and-flash cut in with a whoosh, push-in fade to black with
+  a rising swell, music faded. `cover.jpg` is a frame 40% in.
+- **Test one before a batch**: render and upload ONE video, let the user
+  check it, then the rest, spread over days.
+- **Daily caps (rolling 24 h, from the ledgers):** YouTube 10 per channel
+  (counts Studio and app uploads too), TikTok 5 inbox drafts. `publish`
+  refuses before calling the API (exit 1, "next slot in XhYYm"); `--force`
+  does not lift it. Plan batches as at most 10 YouTube + 5 TikTok a day;
+  a play's Short and video are 2 YouTube uploads. TikTok over the cap: the
+  user can post the mp4 from the TikTok app (not limited).
+- `video` = the full play as a normal YouTube video: `final` preset (16:9
+  1080p60), intro and result screen, no hook, no cut; writes `video.mp4`,
+  `video.jpg` (16:9 play card, used as the thumbnail), `video.json`,
+  `caption.txt`, `post.json` (`"format": "long"`). Every render flag works.
+  `publish youtube` on it: no `#Shorts`, URL `watch?v=`.
+
+- Use a YouTube channel and a Google Cloud **Desktop app** OAuth client with
+  YouTube Data API v3 enabled and the `youtube.upload` scope. Collect
+  `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET` with the private secret
+  tool and save them to `credentials.env`.
+- Browser login uses a loopback callback and waits up to five minutes.
+  `--no-open` prints a local link for manual sign-in. `--check` reports
+  the cached login without network access.
+- Pass one or more short folders with `video.mp4` and `post.json`. Use
+  vertical videos up to three minutes long. The hook becomes the title.
+  The description includes the caption, available map and score URLs, and
+  hashtags with `#Shorts` first.
+- Uploads are private. Return the video ID and URL to the user for review
+  in YouTube Studio. The `youtube` record and ledger track the upload.
+  After the upload, `cover.jpg` becomes the thumbnail (`--no-cover` skips
+  it); `--cover-only` sets it on a folder's already uploaded video. A
+  thumbnail failure does not fail the upload: it shows as `cover_error`
+  (custom thumbnails need a phone-verified channel).
+  Use `--force` for a deliberate re-upload. Exit 2 means setup or input
+  is missing. Exit 3 means login or upload failed.
+- Errors carry Google's reason. `youtubeSignupRequired`: the signed-in
+  account has no channel; the user creates one (or runs `auth youtube`
+  with an account that has one). `access_denied` at login: the account is
+  not a test user of the Cloud project.

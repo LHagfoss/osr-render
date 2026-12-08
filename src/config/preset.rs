@@ -71,6 +71,17 @@ pub struct AudioCfg {
     pub offset_ms: Option<f64>,
 }
 
+/// Short-form editing on top of the render.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct EditCfg {
+    /// Zoom-and-flash cut in at the start, zoom-and-fade out at the end,
+    /// with the music faded to match.
+    pub transitions: Option<bool>,
+    /// Volume of the synthesized whoosh on each transition (0 = silent).
+    pub transition_sound: Option<f32>,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Preset {
@@ -80,6 +91,7 @@ pub struct Preset {
     pub look: LookCfg,
     pub hud: HudCfg,
     pub audio: AudioCfg,
+    pub edit: EditCfg,
 }
 
 macro_rules! merge_fields {
@@ -138,6 +150,7 @@ impl Preset {
             hitsound_volume,
             offset_ms
         );
+        merge_fields!(self.edit, parent.edit, transitions, transition_sound);
         if self.description.is_none() {
             self.description = parent.description.clone();
         }
@@ -189,6 +202,10 @@ pub fn builtin_default() -> Preset {
             hitsound_volume: Some(0.3),
             offset_ms: Some(0.0),
         },
+        edit: EditCfg {
+            transitions: Some(false),
+            transition_sound: Some(0.5),
+        },
     }
 }
 
@@ -226,11 +243,34 @@ fn builtin(name: &str) -> Option<Preset> {
             },
             ..Default::default()
         }),
+        "yt-short" => Some(Preset {
+            description: Some(
+                "YouTube Shorts: 1080x1920 60 fps, no intro or result screen, transitions".into(),
+            ),
+            video: Video {
+                aspect: Some("9:16".into()),
+                width: Some(1080),
+                height: Some(1920),
+                blur_samples: Some(16),
+                bitrate: Some("40M".into()),
+                ..Default::default()
+            },
+            hud: HudCfg {
+                intro_screen: Some(false),
+                result_screen: Some(false),
+                ..Default::default()
+            },
+            edit: EditCfg {
+                transitions: Some(true),
+                ..Default::default()
+            },
+            ..Default::default()
+        }),
         _ => None,
     }
 }
 
-pub const BUILTINS: [&str; 4] = ["preview", "default", "final", "tiktok"];
+pub const BUILTINS: [&str; 5] = ["preview", "default", "final", "tiktok", "yt-short"];
 
 /// Aspect ratios with a hand-made layout (`sim::layout`).
 pub const ASPECTS: [&str; 2] = ["16:9", "9:16"];
@@ -268,6 +308,8 @@ pub struct Config {
     pub default_preset: Option<String>,
     /// Mod acronym → preset, e.g. `DT = "dt"`. Checked in the order the mods appear.
     pub mod_presets: BTreeMap<String, String>,
+    /// `[caption]`: how `short` writes the post text and hashtags.
+    pub caption: crate::caption::Template,
 }
 
 pub fn presets_dir(config_dir: &Path) -> PathBuf {
@@ -440,6 +482,23 @@ mod tests {
         p.video.apply_aspect().unwrap();
         assert_eq!((p.video.width, p.video.height), (Some(1080), Some(1920)));
         assert_eq!((p.video.fps, p.hud.intro_screen), (Some(60), Some(true)));
+        assert_eq!(p.edit.transitions, Some(false));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn yt_short_preset_goes_straight_in() {
+        let d = tmp("yt-short");
+        let p = resolve(&d, "yt-short").unwrap();
+        assert_eq!((p.video.width, p.video.height), (Some(1080), Some(1920)));
+        assert_eq!(
+            (p.hud.intro_screen, p.hud.result_screen),
+            (Some(false), Some(false))
+        );
+        assert_eq!(
+            (p.edit.transitions, p.edit.transition_sound),
+            (Some(true), Some(0.5))
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 

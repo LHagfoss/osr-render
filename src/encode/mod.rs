@@ -85,6 +85,9 @@ pub struct Settings {
     /// audio's start, like the result hook.
     pub lead_s: f64,
     pub facecam: Option<FaceCam>,
+    /// Video length (s) when the `[edit]` transitions are on: the music fades
+    /// in briefly at the start and out over `edit::OUT_S` at the end.
+    pub transitions: Option<f64>,
 }
 
 pub struct Encoder {
@@ -207,6 +210,14 @@ pub fn ffmpeg_args(out: &Path, s: &Settings) -> Vec<String> {
     } else {
         String::new()
     };
+    let fade = s.transitions.map_or(String::new(), |total| {
+        let out = crate::edit::OUT_S;
+        format!(
+            ",afade=t=in:st=0:d=0.12,afade=t=out:st={:.3}:d={out:.3}",
+            (total - out).max(0.0)
+        )
+    });
+    let music_chain = music_chain.map(|m| format!("{m}{fade}"));
     let has_audio = music_chain.is_some() || hits_input.is_some();
     let graph = match (music_chain, hits_input) {
         (Some(m), Some(h)) => Some(format!(
@@ -393,11 +404,23 @@ mod tests {
             log_dir: PathBuf::from("debug"),
             lead_s: 0.0,
             facecam: None,
+            transitions: None,
         };
         let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
         assert!(a.contains("-ss 1.500 -i a.mp3"), "{a}");
         assert!(a.contains("[1:a]atempo=1.500000,apad[a]"), "{a}");
         assert!(a.contains("-c:v h264_videotoolbox -b:v 20M"), "{a}");
+
+        // With transitions the music fades in and out with the picture.
+        let s = Settings {
+            transitions: Some(50.0),
+            ..s
+        };
+        let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
+        assert!(
+            a.contains("apad,afade=t=in:st=0:d=0.12,afade=t=out:st=49.400:d=0.600[a]"),
+            "{a}"
+        );
     }
 
     #[test]
@@ -419,6 +442,7 @@ mod tests {
             log_dir: PathBuf::from("debug"),
             lead_s: 0.0,
             facecam: None,
+            transitions: None,
         };
         let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
         assert!(a.contains("-i a.mp3 -i h.wav"), "{a}");
@@ -450,6 +474,7 @@ mod tests {
                 start_s: 12.5,
                 delay_s: 1.0,
             }),
+            transitions: None,
         };
         let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
         assert!(a.contains("-i h.wav -ss 12.500 -i cam.mp4"), "{a}");
@@ -484,6 +509,7 @@ mod tests {
             log_dir: PathBuf::from("debug"),
             lead_s: 0.0,
             facecam: None,
+            transitions: None,
         };
         let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
         assert!(

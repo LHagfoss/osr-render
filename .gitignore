@@ -11,3 +11,4 @@ assets/test/*
 .DS_Store
 credentials.env
 .env
+/LOG.md

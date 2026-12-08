@@ -15,6 +15,10 @@ const FINISH_BONUS: f64 = 0.1;
 /// Lead-in before a highlight window, map ms at 1x.
 const LEAD_MS: f64 = 1500.0;
 
+/// A window that stops early ends at least this long (map ms at 1x) before
+/// the finish: cutting a few seconds short of the end throws the ending away.
+const MIN_TAIL_MS: f64 = 5000.0;
+
 /// A highlight cut of the gameplay (map time).
 #[derive(Clone, Copy, Debug)]
 pub struct Cut {
@@ -59,10 +63,13 @@ pub fn plan(
         bail!("--max-seconds {max} leaves under 5 s of gameplay after the hook and result screen");
     }
     Ok(
-        best_window(&scene.pp, first, last, len, finish_len).map(|(s, e)| Cut {
-            start: s - lead,
-            end: e + 300.0 * rate,
-            finish: e >= last,
+        best_window(&scene.pp, first, last, len, finish_len, MIN_TAIL_MS * rate).map(|(s, e)| {
+            Cut {
+                // Never before the song starts (map time 0): that would be silence.
+                start: (s - lead).max(first.min(0.0)),
+                end: e + 300.0 * rate,
+                finish: e >= last,
+            }
         }),
     )
 }
@@ -84,6 +91,7 @@ pub fn best_window(
     last: f64,
     len: f64,
     finish_len: f64,
+    min_tail: f64,
 ) -> Option<(f64, f64)> {
     if last - first <= finish_len || len <= 0.0 {
         return None;
@@ -92,8 +100,8 @@ pub fn best_window(
     // A window ends at the earliest possible point, after any object, or on
     // the finish. Stopping just short of the finish is a poor edit (the end is
     // right there, with the result screen), so a window that stops early ends
-    // at least the result screen's span before the finish.
-    let latest_open = last - (len - finish_len).max(0.0);
+    // at least the result screen's span, and `min_tail`, before the finish.
+    let latest_open = last - (len - finish_len).max(min_tail);
     let open_ends = std::iter::once(first + len)
         .chain(pp.iter().map(|p| p.0))
         .filter(|&e| e >= first + len && e < latest_open)
@@ -132,15 +140,15 @@ mod tests {
     #[test]
     fn a_play_that_fits_is_not_cut() {
         let pp = timeline(10, |_| 1.0);
-        assert_eq!(best_window(&pp, 0.0, 9000.0, 9000.0, 9000.0), None);
-        assert_eq!(best_window(&pp, 0.0, 9000.0, 20_000.0, 15_000.0), None);
+        assert_eq!(best_window(&pp, 0.0, 9000.0, 9000.0, 9000.0, 0.0), None);
+        assert_eq!(best_window(&pp, 0.0, 9000.0, 20_000.0, 15_000.0, 0.0), None);
     }
 
     #[test]
     fn picks_the_hard_section() {
         // Easy, then a hard stretch at 40-60 s, then easy to the end.
         let pp = timeline(120, |i| if (40..60).contains(&i) { 10.0 } else { 1.0 });
-        let (s, e) = best_window(&pp, 0.0, 119_000.0, 20_000.0, 15_000.0).unwrap();
+        let (s, e) = best_window(&pp, 0.0, 119_000.0, 20_000.0, 15_000.0, 0.0).unwrap();
         assert_eq!(e - s, 20_000.0);
         assert!(s >= 39_000.0 && e <= 60_000.0, "{s}..{e}");
     }
@@ -149,7 +157,7 @@ mod tests {
     fn an_even_play_keeps_the_finish() {
         let pp = timeline(120, |_| 1.0);
         assert_eq!(
-            best_window(&pp, 0.0, 119_500.0, 30_000.0, 30_000.0),
+            best_window(&pp, 0.0, 119_500.0, 30_000.0, 30_000.0, 0.0),
             Some((89_500.0, 119_500.0))
         );
     }
@@ -158,7 +166,7 @@ mod tests {
     fn a_miss_pulls_the_window_away() {
         // Even pp, but a miss at 100 s costs 50 pp: keep the part before it.
         let pp = timeline(120, |i| if i == 100 { -50.0 } else { 2.0 });
-        let (_, e) = best_window(&pp, 0.0, 119_000.0, 30_000.0, 30_000.0).unwrap();
+        let (_, e) = best_window(&pp, 0.0, 119_000.0, 30_000.0, 30_000.0, 0.0).unwrap();
         assert!(e < 100_000.0, "ends at {e}");
     }
 
@@ -167,15 +175,24 @@ mod tests {
         // Misses in the last 5 s cost pp, but stopping 1 s before the end
         // would drop the finish and the result screen.
         let pp = timeline(120, |i| if i >= 115 { -20.0 } else { 2.0 });
-        let (_, e) = best_window(&pp, 0.0, 119_500.0, 110_000.0, 100_000.0).unwrap();
+        let (_, e) = best_window(&pp, 0.0, 119_500.0, 110_000.0, 100_000.0, 0.0).unwrap();
         assert_eq!(e, 119_500.0);
+    }
+
+    #[test]
+    fn without_a_result_screen_the_end_is_kept_or_left_well_alone() {
+        // Even pp, finish window as long as the rest (no result screen):
+        // a window may not stop in the last 5 s.
+        let pp = timeline(120, |i| if i >= 116 { -5.0 } else { 2.0 });
+        let (_, e) = best_window(&pp, 0.0, 119_500.0, 60_000.0, 59_000.0, 5000.0).unwrap();
+        assert!(e == 119_500.0 || e <= 114_500.0, "ends at {e}");
     }
 
     #[test]
     fn the_finish_window_is_shorter() {
         let pp = timeline(120, |_| 1.0);
         assert_eq!(
-            best_window(&pp, 0.0, 119_500.0, 30_000.0, 20_000.0),
+            best_window(&pp, 0.0, 119_500.0, 30_000.0, 20_000.0, 0.0),
             Some((99_500.0, 119_500.0))
         );
     }

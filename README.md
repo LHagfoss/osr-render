@@ -96,6 +96,17 @@ osr-render preset show default
 
 # Preview one frame as a PNG in debug/
 osr-render render replay.osr --debug-frame mid
+
+# A 9:16 TikTok folder (video, cover, caption), then send it to your TikTok drafts
+osr-render short replay.osr
+osr-render caption out/shorts/<id>           # redo the caption after changing [caption]
+osr-render publish tiktok out/shorts/<id>
+
+# YouTube: a Short (best part, under a minute) and the full play as a normal video
+osr-render yt-short replay.osr               # out/shorts-youtube/<id>/
+osr-render video replay.osr                  # out/videos/<id>/, 16:9, full map
+osr-render all replay.osr                    # TikTok short + yt-short + video
+osr-render publish youtube out/shorts-youtube/<id> out/videos/<id>
 ```
 
 Videos go to `out/<player> - <artist> - <title> [<diff>] +<mods>.mp4`, with a
@@ -144,6 +155,20 @@ renders also get pp, rank, mapper, stars, avatar and cover.
 
 3. `osr-render auth status`
 
+## TikTok drafts (optional)
+
+`publish tiktok` uploads a short to your TikTok inbox as a draft; you add
+the caption and post from the app. Nothing is posted publicly.
+
+1. Create an app at [TikTok for Developers](https://developers.tiktok.com/)
+   with Login Kit and the Content Posting API, redirect URI
+   `http://localhost:8723/callback`, scopes `user.info.basic` and
+   `video.upload`. In sandbox mode, add your account as a target user.
+2. Put `TIKTOK_CLIENT_KEY` and `TIKTOK_CLIENT_SECRET` in `credentials.env` or
+   `.env` (git-ignored).
+3. `osr-render auth tiktok` opens the login page; the token is stored in
+   `cache/tiktok/` and refreshed automatically.
+
 ## Config
 
 Presets and settings live in `~/.config/osr-render/`:
@@ -155,6 +180,16 @@ default_preset = "nomod"
 [mod_presets]
 DT = "dt"
 NC = "dt"
+
+# Short captions; every key is optional. A part whose {placeholder} has no
+# value (no pp on an unranked map, no mods) is left out.
+[caption]
+hook = ["{pp}pp", "{result}", "on {title}", "[{version}]", "+{mods}"]
+hashtags = ["osu", "osugame", "fyp"]
+max_hashtags = 6
+
+[caption.mod_hashtags]
+DT = ["doubletime"]
 ```
 
 ```toml
@@ -194,3 +229,48 @@ this project is not affiliated with it.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for local checks and the pull request workflow.
+
+## YouTube Shorts (optional)
+
+1. Create a YouTube channel and enable **YouTube Data API v3** in your
+   [Google Cloud project](https://console.cloud.google.com/apis/library/youtube.googleapis.com).
+2. In Google Auth Platform, configure the consent screen for an External
+   audience, add the `https://www.googleapis.com/auth/youtube.upload` scope,
+   and create a **Desktop app** OAuth client (leave "Use this client for an
+   AI-powered agent" unchecked). In Testing, add the uploading Google
+   account under **Audience › Test users**, or the login shows "Access
+   blocked … Error 403: access_denied"; a Testing login expires after
+   7 days. Publish the consent screen to production for a longer-lived
+   refresh token.
+3. Save the client ID and secret privately as `YOUTUBE_CLIENT_ID` and
+   `YOUTUBE_CLIENT_SECRET` in `credentials.env`. Run
+   `osr-render auth youtube` and approve access in your browser. The token
+   is stored in `cache/youtube/token.json`.
+4. Run `osr-render publish youtube out/shorts/<id>` for a vertical Short
+   up to three minutes long. The upload is private and uses the caption hook
+   as the title, with the caption, map and score URLs, and hashtags in the
+   description. [YouTube displays Shorts description URLs as plain text](https://support.google.com/youtube/answer/13748639). Change visibility in YouTube Studio when ready.
+
+The account you sign in with must own a YouTube channel: without one the
+upload fails with `youtubeSignupRequired`. For a Brand Account channel,
+pick it on Google's channel chooser during `auth youtube`.
+
+`auth youtube --check` checks the stored login without contacting Google.
+`auth youtube --no-open` prints a local link for manual sign-in.
+`osr-render yt-short` goes straight into the best stretch of the play (at
+most 58 s: YouTube blocks a Short over a minute that has a Content ID music
+claim, which almost every osu! song gets). It has no intro or result screen
+and opens with a zoom-and-flash cut and ends on a fade to black, each with
+a soft synthesized whoosh (preset `[edit] transitions`, `transition_sound`).
+`osr-render video`
+makes the full play as a normal 16:9 video (`final` preset) in
+`out/videos/<id>/`; it uploads without `#Shorts`, links as `watch?v=`, and
+uses the 16:9 play card `video.jpg` as its thumbnail. A claim on a normal
+video usually only moves its ad revenue to the song's owner.
+
+The folder's `cover.jpg` becomes the video's thumbnail (`--no-cover` skips
+it; `--cover-only` sets it on a video that is already uploaded). YouTube
+only accepts custom thumbnails from a
+[phone-verified channel](https://www.youtube.com/verify).
+Successful uploads add a `youtube` record to `post.json` and a line to
+`cache/youtube/ledger.jsonl`. Pass `--force` to upload a folder again.
