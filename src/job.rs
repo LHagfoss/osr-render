@@ -393,7 +393,7 @@ pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Re
     // The play card: the thumbnail, the result screen's layers, the map-stats
     // intro layers and the HUD's player badge.
     let want_thumb = !args.no_thumbnail && args.debug_frame.is_none();
-    let want_cover = want_thumb || intro_ms > 0.0;
+    let want_cover = want_thumb || intro_ms > 0.0 || p.hud.map_card.unwrap_or(true);
     let assets = Some(thumbnail::Assets::load(
         &thumbnail::mods::split(&final_sum.mods),
         offline,

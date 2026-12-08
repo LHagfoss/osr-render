@@ -290,7 +290,11 @@ impl Scene {
             .map(|(s, h, _)| f.width(s, h * ui))
             .fold(0.0, f32::max);
         let text_h: f32 = fitted.iter().map(|(_, h, _)| h * ui * 1.25).sum();
-        let (w, h) = (text_w + 2.0 * pad, text_h + 2.0 * pad - 0.25 * 11.0 * ui);
+        let inner_h = text_h - 0.25 * 11.0 * ui;
+        // The map's cover art, a square as tall as the text, left of it.
+        let cover = self.card.iter().find(|c| c.part == Part::MapCover);
+        let cover_w = cover.map_or(0.0, |_| inner_h + 10.0 * ui);
+        let (w, h) = (text_w + cover_w + 2.0 * pad, inner_h + 2.0 * pad);
         let top = bottom - h;
         out.push(super::keys::shape(
             [right - w / 2.0, bottom - h / 2.0],
@@ -299,6 +303,15 @@ impl Scene {
             0.0,
             [0.0, 0.0, 0.0, 0.42 * alpha],
         ));
+        if let Some(c) = cover {
+            let center = [right - w + pad + inner_h / 2.0, top + pad + inner_h / 2.0];
+            out.push(super::result::overlay(
+                c,
+                center,
+                inner_h / (2.0 * c.half[1]),
+                alpha,
+            ));
+        }
         let mut y = top + pad;
         for (s, lh, grey) in &fitted {
             self.hud_text(
