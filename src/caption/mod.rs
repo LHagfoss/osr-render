@@ -7,6 +7,8 @@
 //! `artist`, `creator`, `mods`, `acc`, `result`, `pp`, `stars`, `map_rank`,
 //! `player`, `combo`, `max_combo`, `misses`, `grade`.
 
+pub mod youtube;
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -83,7 +85,7 @@ pub fn result_word(play: &Value) -> String {
 }
 
 /// Placeholder values from the sidecar JSON; an absent or empty value is left out.
-fn values(sidecar: &Value) -> BTreeMap<&'static str, String> {
+pub(crate) fn values(sidecar: &Value) -> BTreeMap<&'static str, String> {
     let (map, play) = (&sidecar["map"], &sidecar["play"]);
     let s = |v: &Value| v.as_str().map(str::to_string);
     let n = |v: &Value| v.as_u64().map(|x| x.to_string());
@@ -118,7 +120,7 @@ fn values(sidecar: &Value) -> BTreeMap<&'static str, String> {
 
 /// Fill one segment, or `None` if a placeholder has no value. An unknown
 /// placeholder also drops the segment, so a typo shows as a missing part.
-fn fill(segment: &str, vals: &BTreeMap<&str, String>) -> Option<String> {
+pub(crate) fn fill(segment: &str, vals: &BTreeMap<&str, String>) -> Option<String> {
     let mut out = String::new();
     let mut rest = segment;
     while let Some(open) = rest.find('{') {
@@ -205,13 +207,15 @@ pub fn caption(t: &Template, sidecar: &Value) -> Caption {
     }
 }
 
+#[derive(Clone, Debug, Serialize)]
 pub struct Youtube {
     pub title: String,
     pub description: String,
     pub tags: Vec<String>,
 }
 
-pub fn youtube(caption: &str, post: &Value) -> Youtube {
+/// Metadata from the short's caption text, for folders without a `video.json`.
+pub fn youtube_from_caption(caption: &str, post: &Value) -> Youtube {
     let sanitize = |text: &str| text.replace(['<', '>'], "");
     let mut lines: Vec<_> = caption.trim().lines().collect();
     let mut hashtags = if post["format"] == "long" {
@@ -289,7 +293,7 @@ mod tests {
     #[test]
     fn youtube_metadata_keeps_links_and_shorts_tag_when_trimming_unicode() {
         let caption = format!("<{}>\n#osu #shorts", "音".repeat(2000));
-        let meta = youtube(
+        let meta = youtube_from_caption(
             &caption,
             &json!({"beatmap_url": "https://osu.ppy.sh/beatmaps/1"}),
         );
@@ -304,7 +308,7 @@ mod tests {
 
     #[test]
     fn youtube_long_video_has_no_shorts_tag() {
-        let meta = youtube("hook\n#osu #fyp", &json!({"format": "long"}));
+        let meta = youtube_from_caption("hook\n#osu #fyp", &json!({"format": "long"}));
         assert_eq!(meta.tags, ["osu", "fyp"]);
         assert!(!meta.description.contains("#Shorts"));
     }

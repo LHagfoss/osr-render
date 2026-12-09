@@ -408,6 +408,8 @@ pub struct Config {
     pub mod_presets: BTreeMap<String, String>,
     /// `[caption]`: how `short` writes the post text and hashtags.
     pub caption: crate::caption::Template,
+    /// `[youtube]`: the title, description and tags of YouTube uploads.
+    pub youtube: crate::caption::youtube::Template,
 }
 
 pub fn presets_dir(config_dir: &Path) -> PathBuf {

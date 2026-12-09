@@ -66,6 +66,9 @@ pub enum PublishCmd {
         /// already uploaded video.
         #[arg(long, conflicts_with = "force")]
         cover_only: bool,
+        /// Don't upload: print the title, description and tags it would use.
+        #[arg(long, conflicts_with_all = ["force", "cover_only"])]
+        dry_run: bool,
     },
 }
 
@@ -116,9 +119,12 @@ pub fn dispatch(cmd: PublishCmd, json: bool) -> Result<()> {
             force,
             no_cover,
             cover_only,
+            dry_run,
         } => {
             for dir in folders {
-                let value = if cover_only {
+                let value = if dry_run {
+                    youtube_preview(&dir)?
+                } else if cover_only {
                     youtube_cover(&dir)?
                 } else {
                     youtube(&dir, force, !no_cover)?
@@ -423,6 +429,38 @@ fn youtube_cover(dir: &Path) -> Result<Value> {
     }))
 }
 
+/// From the folder's `video.json` and `[youtube]` in config.toml; a folder
+/// without a `video.json` falls back to its caption text.
+fn youtube_metadata(dir: &Path, post: &Value) -> Result<crate::caption::Youtube> {
+    let sidecar = std::fs::read_to_string(dir.join("video.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+    Ok(match sidecar {
+        Some(sidecar) => {
+            let template = config::preset::load_config(&config::config_dir())
+                .map_err(coded(1))?
+                .youtube;
+            crate::caption::youtube::metadata(&template, &sidecar, post)
+        }
+        None => crate::caption::youtube_from_caption(&caption_of(dir, post), post),
+    })
+}
+
+fn youtube_preview(dir: &Path) -> Result<Value> {
+    let post = read_post_strict(&dir.join("post.json"))?;
+    let m = youtube_metadata(dir, &post)?;
+    let human = format!(
+        "{}\n\n{}\n\ntags: {}",
+        m.title,
+        m.description,
+        m.tags.join(", ")
+    );
+    Ok(json!({
+        "ok": true, "folder": dir, "dry_run": true, "title": m.title,
+        "description": m.description, "tags": m.tags, "human": human,
+    }))
+}
+
 fn youtube(dir: &Path, force: bool, cover: bool) -> Result<Value> {
     let video = dir.join("video.mp4");
     if !video.is_file() {
@@ -451,7 +489,7 @@ fn youtube(dir: &Path, force: bool, cover: bool) -> Result<Value> {
         YOUTUBE_PER_DAY,
         "It counts every upload to the channel (Studio and app too); wait.",
     )?;
-    let metadata = crate::caption::youtube(&caption_of(dir, &post), &post);
+    let metadata = youtube_metadata(dir, &post)?;
     let ledger_dir = config::cache_dir().join("youtube");
     std::fs::create_dir_all(&ledger_dir)?;
     let mut ledger = std::fs::OpenOptions::new()
