@@ -156,7 +156,10 @@ elapsed / total. Both use rate-adjusted time from the first object's start
 to the last object's end, even in clips.
 
 `--safe-zones` (with `--debug-frame` on a 9:16 video: tints the areas TikTok's
-UI covers red, to check nothing important sits there), `--no-hd-fade`.
+UI covers red, to check nothing important sits there: the ~6% each side the
+feed crops on tall phones, the top 12% under the tabs, the bottom 18% under
+the caption and the button column right of 83%; `src/sim/layout.rs` › `SAFE`),
+`--no-hd-fade`.
 
 For TikTok / shorts use `--preset tiktok` (1080×1920, 60 fps, 9:16 phone
 layout: playfield fitted to the width, map title, artist, difficulty, star
