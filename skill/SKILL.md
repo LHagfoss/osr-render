@@ -264,6 +264,7 @@ osr-render auth youtube
 osr-render --json publish youtube out/<play>/youtube-short/
 osr-render --json publish youtube --cover-only out/<play>/youtube-short/
 osr-render publish youtube --dry-run out/<play>/youtube-video/   # print title, description, tags; no upload
+osr-render --json publish youtube --update-text out/<play>/youtube-video/  # rewrite an uploaded video's text
 osr-render --json yt-short <replay>.osr        # out/<play>/youtube-short/
 osr-render --json video <replay>.osr           # out/<play>/youtube-video/, 16:9 full play
 osr-render --json all <replay>.osr             # short + yt-short + video in a row
@@ -294,15 +295,19 @@ osr-render --json publish youtube out/<play>/youtube-short/ out/<play>/youtube-v
   `caption.txt`, `post.json` (`"format": "long"`). Every render flag works.
   `publish youtube` on it: no `#Shorts`, URL `watch?v=`.
 - Upload text comes from the folder's `video.json` and `config.toml` ›
-  `[youtube]` (every key optional): `title` (segments, default
-  `{player} | {artist} - {title} [{version}] +{mods} {acc}% {result} {pp}pp`,
-  artist then version dropped past 100 characters), `lowercase_title`
-  (default true), `description` (lines of segments; player, map, score and
-  beatmap links, played date, skin, website, contact, hashtags), `website`,
-  `contact` (lines drop while unset), `tags`, `mod_tags`, `fc_tags` (search
-  tags, 500 characters). Extra placeholders: `skin`, `country`,
-  `player_url`, `beatmap_url`, `score_url`, `played_on`, `website`,
-  `contact`, `hashtags`. Check with `--dry-run` before uploading.
+  `[youtube]` (every key optional). Defaults, in the user's style: title
+  `{title} {emoji} +{mods} {pp}pp` in lower case except the mods (e.g.
+  `santa san (cut ver.) 🎅 +DTHD 325pp`; `title_emoji` maps a song word to
+  an emoji); description = player link, map link, skin, `website` and
+  `contact` (lines drop while unset), the osr-render link, then hashtags
+  (`hashtags`, `mod_hashtags`, `song_hashtags`, `#fullcombo` on an FC,
+  `#Shorts` first on a Short, at most 15). Search tags: `tags`, `mod_tags`,
+  `fc_tags` (500 characters). Extra placeholders: `emoji`, `skin`,
+  `country`, `player_url`, `beatmap_url`, `score_url`, `played_on`,
+  `website`, `contact`, `hashtags`. Check with `--dry-run` before uploading.
+- `--update-text` rewrites an uploaded video's title, description and tags
+  (the thumbnail and privacy stay). It needs the editing permission: a
+  login from before 0.2.1 only uploads, so run `auth youtube` once more.
 
 - Use a YouTube channel and a Google Cloud **Desktop app** OAuth client with
   YouTube Data API v3 enabled and the `youtube.upload` scope. Collect

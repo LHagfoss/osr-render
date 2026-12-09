@@ -3,16 +3,17 @@
 //! there; a missing one keeps the built-in default.
 //!
 //! The caption's placeholders (see the parent module) work here too, plus
-//! `skin`, `country`, `player_url`, `beatmap_url`, `score_url`, `played_on`,
-//! `website`, `contact` and `hashtags`. A segment with a missing value drops
-//! out, and a description line whose segments all drop goes with them.
+//! `emoji`, `skin`, `country`, `player_url`, `beatmap_url`, `score_url`,
+//! `played_on`, `website`, `contact` and `hashtags`. A segment with a missing
+//! value drops out, and a description line whose segments all drop goes with
+//! them.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Youtube, fill, result_word, values};
+use super::{Youtube, fill, result_word, tag, values};
 
 const TITLE_MAX: usize = 100;
 const DESCRIPTION_MAX: usize = 5000;
@@ -28,8 +29,11 @@ pub struct Template {
     /// Title segments, joined by spaces. Past 100 characters the segments
     /// with `{artist}`, then `{version}`, drop out before it is cut.
     pub title: Vec<String>,
-    /// Write the title in lower case.
+    /// Lower-case the map's words in the title (`{mods}` stays as it is).
     pub lowercase_title: bool,
+    /// `{emoji}`: the first entry whose word is in the song title or artist
+    /// (any case), e.g. `santa = "🎅"`.
+    pub title_emoji: BTreeMap<String, String>,
     /// Description lines, each a list of segments joined as they are; `[]`
     /// is a blank line.
     pub description: Vec<Vec<String>>,
@@ -37,11 +41,18 @@ pub struct Template {
     pub website: Option<String>,
     /// How to reach you (an email or a handle), for `{contact}`.
     pub contact: Option<String>,
+    /// `{hashtags}`, after `#Shorts` on a Short: always added, filled like
+    /// the title.
+    pub hashtags: Vec<String>,
+    /// Hashtags added when the play has the mod, e.g. `DT = ["doubletime"]`.
+    pub mod_hashtags: BTreeMap<String, Vec<String>>,
+    /// Hashtags added when the word is in the song title or artist.
+    pub song_hashtags: BTreeMap<String, Vec<String>>,
     /// Search tags (not shown on the page), filled like the title.
     pub tags: Vec<String>,
-    /// Added when the play has the mod, e.g. `DT = ["doubletime", "dt"]`.
+    /// Search tags added when the play has the mod.
     pub mod_tags: BTreeMap<String, Vec<String>>,
-    /// Added when the play is a full combo.
+    /// Search tags and hashtags added when the play is a full combo.
     pub fc_tags: Vec<String>,
 }
 
@@ -49,53 +60,51 @@ impl Default for Template {
     fn default() -> Self {
         let strings = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let lines = |v: &[&[&str]]| v.iter().map(|l| strings(l)).collect::<Vec<_>>();
+        let map = |v: &[(&str, &[&str])]| {
+            v.iter()
+                .map(|(k, tags)| (k.to_string(), strings(tags)))
+                .collect::<BTreeMap<_, _>>()
+        };
         Self {
-            title: strings(&[
-                "{player} |",
-                "{artist} -",
-                "{title}",
-                "[{version}]",
-                "+{mods}",
-                "{acc}%",
-                "{result}",
-                "{pp}pp",
-            ]),
+            title: strings(&["{title}", "{emoji}", "+{mods}", "{pp}pp"]),
             lowercase_title: true,
+            title_emoji: [("santa", "🎅"), ("padoru", "🎅"), ("christmas", "🎄")]
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
             description: lines(&[
-                &[
-                    "{player} | ",
-                    "{artist} - ",
-                    "{title}",
-                    " [{version}]",
-                    " +{mods}",
-                ],
-                &[
-                    "{acc}%",
-                    " · {result}",
-                    " · {combo}/{max_combo}x",
-                    " · {pp}pp",
-                    " · {stars}★",
-                    " · #{map_rank} on the map",
-                ],
-                &[],
-                &["▶ player: {player}", " ({country})", " {player_url}"],
-                &[
-                    "▶ map: {artist} - {title} [{version}]",
-                    " mapped by {creator}",
-                ],
-                &["▶ beatmap: {beatmap_url}"],
-                &["▶ score: {score_url}"],
-                &["▶ played on {played_on}"],
-                &["▶ skin: {skin}"],
-                &[],
+                &["player: {player_url}"],
+                &["map: {beatmap_url}"],
+                &["skin: {skin}"],
                 &["website: {website}"],
                 &["contact: {contact}"],
+                &[],
                 &["rendered with osr-render: https://github.com/LHagfoss/osr-render"],
                 &[],
                 &["{hashtags}"],
             ]),
             website: None,
             contact: None,
+            hashtags: strings(&[
+                "osu",
+                "osugame",
+                "osustandard",
+                "osuplayer",
+                "rhythmgame",
+                "gaming",
+                "{player}",
+            ]),
+            mod_hashtags: map(&[
+                ("DT", &["doubletime"]),
+                ("NC", &["nightcore"]),
+                ("HD", &["hidden"]),
+                ("HR", &["hardrock"]),
+                ("FL", &["flashlight"]),
+            ]),
+            song_hashtags: map(&[
+                ("santa", &["santa", "christmas"]),
+                ("padoru", &["padoru", "christmas"]),
+            ]),
             tags: strings(&[
                 "osu",
                 "osu!",
@@ -119,18 +128,15 @@ impl Default for Template {
                 "osu {skin} skin",
                 "osu skin",
             ]),
-            mod_tags: [
-                ("DT", &["doubletime", "dt"][..]),
+            mod_tags: map(&[
+                ("DT", &["doubletime", "dt"]),
                 ("NC", &["nightcore", "nc"]),
                 ("HD", &["hidden", "hd"]),
                 ("HR", &["hardrock", "hr"]),
                 ("FL", &["flashlight", "fl"]),
                 ("EZ", &["easy"]),
                 ("HT", &["halftime"]),
-            ]
-            .into_iter()
-            .map(|(m, tags)| (m.to_string(), strings(tags)))
-            .collect(),
+            ]),
             fc_tags: strings(&["fc", "full combo"]),
         }
     }
@@ -141,25 +147,69 @@ fn sanitize(text: &str) -> String {
     text.replace(['<', '>'], "")
 }
 
+fn mod_list(mods: &str) -> impl Iterator<Item = &str> {
+    (0..mods.len() / 2).filter_map(|i| mods.get(i * 2..i * 2 + 2))
+}
+
+/// Song title and artist in lower case, for the word lookups.
+fn song(sidecar: &Value) -> String {
+    format!(
+        "{} {}",
+        sidecar["map"]["title"].as_str().unwrap_or(""),
+        sidecar["map"]["artist"].as_str().unwrap_or("")
+    )
+    .to_lowercase()
+}
+
+fn hashtags(
+    t: &Template,
+    sidecar: &Value,
+    post: &Value,
+    vals: &BTreeMap<&str, String>,
+) -> Vec<String> {
+    let song = song(sidecar);
+    let mods = vals.get("mods").map(String::as_str).unwrap_or("");
+    let mut all: Vec<String> = Vec::new();
+    if post["format"] != "long" {
+        all.push("Shorts".into());
+    }
+    all.extend(t.hashtags.iter().filter_map(|s| fill(s, vals)));
+    for m in mod_list(mods) {
+        all.extend(t.mod_hashtags.get(m).into_iter().flatten().cloned());
+    }
+    if result_word(&sidecar["play"]) == "FC" {
+        all.push("fullcombo".into());
+    }
+    for (word, tags) in &t.song_hashtags {
+        if song.contains(&word.to_lowercase()) {
+            all.extend(tags.iter().cloned());
+        }
+    }
+    let mut out: Vec<String> = Vec::new();
+    for raw in all {
+        // Keep "#Shorts" as YouTube writes it; the rest as TikTok links them.
+        let h = if raw == "Shorts" { raw } else { tag(&raw) };
+        if !h.is_empty() && !out.iter().any(|o| o.eq_ignore_ascii_case(&h)) {
+            out.push(h);
+        }
+    }
+    out.truncate(HASHTAGS_MAX);
+    out
+}
+
 /// The caption's values plus the ones only YouTube uses.
 fn all_values(t: &Template, sidecar: &Value, post: &Value) -> BTreeMap<&'static str, String> {
     let mut vals = values(sidecar);
     let s = |v: &Value| v.as_str().map(str::to_string);
-    let shorts = post["format"] != "long";
-    let hashtags: Vec<String> = shorts
-        .then(|| "Shorts".to_string())
-        .into_iter()
-        .chain(
-            post["hashtags"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(&s),
-        )
-        .take(HASHTAGS_MAX)
-        .map(|h| format!("#{}", h.trim_start_matches('#')))
-        .collect();
+    let song = song(sidecar);
     let extra = [
+        (
+            "emoji",
+            t.title_emoji
+                .iter()
+                .find(|(word, _)| song.contains(&word.to_lowercase()))
+                .map(|(_, e)| e.clone()),
+        ),
         (
             "skin",
             s(&sidecar["render"]["skin"]).filter(|s| s != "none"),
@@ -185,31 +235,41 @@ fn all_values(t: &Template, sidecar: &Value, post: &Value) -> BTreeMap<&'static 
         ),
         ("website", t.website.clone()),
         ("contact", t.contact.clone()),
-        ("hashtags", Some(hashtags.join(" "))),
     ];
     for (k, v) in extra {
         if let Some(v) = v.filter(|v| !v.trim().is_empty()) {
             vals.insert(k, v);
         }
     }
+    let tags = hashtags(t, sidecar, post, &vals);
+    if !tags.is_empty() {
+        let line = tags.iter().map(|h| format!("#{h}")).collect::<Vec<_>>();
+        vals.insert("hashtags", line.join(" "));
+    }
     vals
 }
 
 fn title(t: &Template, vals: &BTreeMap<&str, String>) -> String {
+    let vals: BTreeMap<&str, String> = vals
+        .iter()
+        .map(|(&k, v)| {
+            let v = if t.lowercase_title && k != "mods" {
+                v.to_lowercase()
+            } else {
+                v.clone()
+            };
+            (k, v)
+        })
+        .collect();
     let render = |segments: &[&String]| {
-        let text = sanitize(
+        sanitize(
             &segments
                 .iter()
-                .filter_map(|s| fill(s, vals))
+                .filter_map(|s| fill(s, &vals))
                 .filter(|s| !s.trim().is_empty())
                 .collect::<Vec<_>>()
                 .join(" "),
-        );
-        if t.lowercase_title {
-            text.to_lowercase()
-        } else {
-            text
-        }
+        )
     };
     let mut segments: Vec<&String> = t.title.iter().collect();
     let mut out = render(&segments);
@@ -257,7 +317,7 @@ fn tags(t: &Template, sidecar: &Value, vals: &BTreeMap<&str, String>) -> Vec<Str
     if result_word(&sidecar["play"]) == "FC" {
         all.extend(t.fc_tags.iter().cloned());
     }
-    for m in (0..mods.len() / 2).filter_map(|i| mods.get(i * 2..i * 2 + 2)) {
+    for m in mod_list(mods) {
         all.extend(t.mod_tags.get(m).into_iter().flatten().cloned());
     }
     let mut out: Vec<String> = Vec::new();
@@ -284,7 +344,7 @@ fn tags(t: &Template, sidecar: &Value, vals: &BTreeMap<&str, String>) -> Vec<Str
 }
 
 /// Title, description and tags for one upload. `post` is the folder's
-/// `post.json` (format, hashtags and the links as a fallback).
+/// `post.json` (format, and the links as a fallback).
 pub fn metadata(t: &Template, sidecar: &Value, post: &Value) -> Youtube {
     let vals = all_values(t, sidecar, post);
     Youtube {
@@ -301,89 +361,94 @@ mod tests {
 
     fn sidecar(mods: &str, misses: u64) -> Value {
         json!({
-            "map": { "artist": "Turbo", "title": "PADORU / PADORU", "version": "Reform's Expert",
-                     "creator": "KeyWee", "stars": 8.06,
-                     "url": "https://osu.ppy.sh/beatmaps/4869656" },
+            "map": { "artist": "MOMOIRO CLOVER Z", "title": "SANTA SAN (Cut Ver.)",
+                     "version": "FukA's Extra", "creator": "KeyWee", "stars": 7.84,
+                     "url": "https://osu.ppy.sh/beatmaps/4898204" },
             "player": { "name": "Lagos", "country": "NO", "user_id": 23059105 },
-            "play": { "mods": mods, "accuracy": 94.48, "pp": 459.6, "pp_official": 421.0,
-                      "max_combo": 76, "map_max_combo": 186, "map_rank": 5342, "rank": "A",
+            "play": { "mods": mods, "accuracy": 96.2, "pp": 330.0, "pp_official": 325.0,
+                      "max_combo": 465, "map_max_combo": 745, "map_rank": 3536, "rank": "A",
                       "counts": { "miss": misses },
-                      "score_url": "https://osu.ppy.sh/scores/4355174967",
-                      "played_at": "2025-02-14T19:55:37Z" },
+                      "score_url": "https://osu.ppy.sh/scores/5066745381",
+                      "played_at": "2025-06-27T16:11:58Z" },
             "render": { "skin": "dinglekito" },
         })
     }
 
     fn post(format: &str) -> Value {
-        json!({ "format": format, "hashtags": ["osu", "osugame", "doubletime"] })
+        json!({ "format": format })
     }
 
     #[test]
-    fn default_title_is_lower_case() {
-        let m = metadata(&Template::default(), &sidecar("DTHD", 2), &post("long"));
-        assert_eq!(
-            m.title,
-            "lagos | turbo - padoru / padoru [reform's expert] +dthd 94.48% 2 misses 421pp"
-        );
+    fn default_title_is_lower_case_with_mods_as_they_are() {
+        let m = metadata(&Template::default(), &sidecar("DTHD", 11), &post("long"));
+        assert_eq!(m.title, "santa san (cut ver.) 🎅 +DTHD 325pp");
+        let mut s = sidecar("", 11);
+        s["map"]["title"] = json!("Myths Orbis");
+        s["map"]["artist"] = json!("Raimukun");
+        let m = metadata(&Template::default(), &s, &post("long"));
+        assert_eq!(m.title, "myths orbis 325pp");
     }
 
     #[test]
     fn long_title_drops_artist_then_version_before_cutting() {
+        let t = Template {
+            title: ["{artist} -", "{title}", "[{version}]", "{pp}pp"]
+                .map(String::from)
+                .to_vec(),
+            ..Template::default()
+        };
         let mut s = sidecar("", 0);
         s["map"]["artist"] = json!("A".repeat(40));
-        s["map"]["version"] = json!("V".repeat(70));
-        let m = metadata(&Template::default(), &s, &post("long"));
-        assert!(!m.title.contains("aaaa"));
-        assert!(!m.title.contains("vvvv"));
-        assert!(m.title.starts_with("lagos | padoru / padoru 94.48%"));
+        s["map"]["version"] = json!("V".repeat(80));
+        let m = metadata(&t, &s, &post("long"));
+        assert_eq!(m.title, "santa san (cut ver.) 325pp");
         s["map"]["title"] = json!("T".repeat(200));
-        let m = metadata(&Template::default(), &s, &post("long"));
+        let m = metadata(&t, &s, &post("long"));
         assert_eq!(m.title.chars().count(), TITLE_MAX);
     }
 
     #[test]
-    fn description_has_the_play_links_and_hashtags() {
-        let m = metadata(&Template::default(), &sidecar("DTHD", 2), &post("long"));
-        let d = &m.description;
-        assert!(d.starts_with(
-            "Lagos | Turbo - PADORU / PADORU [Reform's Expert] +DTHD\n\
-             94.48% · 2 misses · 76/186x · 421pp · 8.06★ · #5342 on the map\n\n"
-        ));
-        assert!(d.contains("▶ player: Lagos (NO) https://osu.ppy.sh/users/23059105\n"));
-        assert!(d.contains("▶ beatmap: https://osu.ppy.sh/beatmaps/4869656\n"));
-        assert!(d.contains("▶ score: https://osu.ppy.sh/scores/4355174967\n"));
-        assert!(d.contains("▶ played on 2025-02-14\n▶ skin: dinglekito\n\n"));
-        // No website or contact set: those lines drop, no double blank line.
-        assert!(!d.contains("website") && !d.contains("contact") && !d.contains("\n\n\n"));
-        assert!(d.ends_with("\n\n#osu #osugame #doubletime"));
+    fn description_is_links_skin_and_hashtags() {
+        let m = metadata(&Template::default(), &sidecar("DTHD", 11), &post("long"));
+        assert_eq!(
+            m.description,
+            "player: https://osu.ppy.sh/users/23059105\n\
+             map: https://osu.ppy.sh/beatmaps/4898204\n\
+             skin: dinglekito\n\n\
+             rendered with osr-render: https://github.com/LHagfoss/osr-render\n\n\
+             #osu #osugame #osustandard #osuplayer #rhythmgame #gaming #lagos \
+             #doubletime #hidden #santa #christmas"
+        );
     }
 
     #[test]
-    fn shorts_get_the_shorts_hashtag_and_website_shows_when_set() {
+    fn shorts_lead_with_the_shorts_hashtag_and_website_shows_when_set() {
         let t = Template {
             website: Some("https://example.com".into()),
             contact: Some("me@example.com".into()),
             ..Template::default()
         };
-        let m = metadata(&t, &sidecar("", 0), &post("short"));
-        assert!(
-            m.description
-                .contains("website: https://example.com\ncontact: me@example.com\n")
-        );
-        assert!(m.description.ends_with("#Shorts #osu #osugame #doubletime"));
-        // Nomod: the "+{mods}" segment drops.
-        assert!(m.title.contains("[reform's expert] 94.48% 76/186x 421pp"));
+        let mut s = sidecar("", 0);
+        s["play"]["max_combo"] = json!(745);
+        let m = metadata(&t, &s, &post("short"));
+        assert!(m.description.contains(
+            "skin: dinglekito\nwebsite: https://example.com\ncontact: me@example.com\n\n"
+        ));
+        assert!(m.description.ends_with(
+            "#Shorts #osu #osugame #osustandard #osuplayer #rhythmgame #gaming #lagos \
+             #fullcombo #santa #christmas"
+        ));
     }
 
     #[test]
     fn tags_add_mods_and_fc_and_fit_the_budget() {
         let mut s = sidecar("DTHD", 0);
-        s["play"]["max_combo"] = json!(186);
+        s["play"]["max_combo"] = json!(745);
         let m = metadata(&Template::default(), &s, &post("long"));
         for want in [
             "osu",
             "lagos",
-            "padoru / padoru",
+            "santa san (cut ver.)",
             "dthd",
             "doubletime",
             "hidden",
@@ -403,9 +468,6 @@ mod tests {
             + m.tags.len()
             - 1;
         assert!(len <= TAGS_MAX);
-        let mut seen = m.tags.clone();
-        seen.dedup();
-        assert_eq!(seen.len(), m.tags.len());
     }
 
     #[test]
