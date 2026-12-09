@@ -143,7 +143,7 @@ fn line(segments: &[String], sep: &str, vals: &BTreeMap<&str, String>) -> String
 }
 
 /// A hashtag as TikTok links it: lower case letters and digits only.
-fn tag(raw: &str) -> String {
+pub(crate) fn tag(raw: &str) -> String {
     raw.trim_start_matches('#')
         .chars()
         .filter(|c| c.is_alphanumeric() || *c == '_')

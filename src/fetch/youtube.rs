@@ -19,7 +19,9 @@ use sha2::{Digest, Sha256};
 use super::oauth;
 use crate::config::{self, Credentials};
 
-const SCOPE: &str = "https://www.googleapis.com/auth/youtube.upload";
+/// Upload, plus `youtube.force-ssl` to rewrite the title and description of
+/// videos already up (`videos.update`). A login from before only uploads.
+const SCOPE: &str = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const UPLOAD_URL: &str =
     "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status";
@@ -254,6 +256,31 @@ pub fn upload(video: &Path, token: &str, metadata: &crate::caption::Youtube) -> 
         };
     }
     bail!("YouTube upload did not finish after four attempts")
+}
+
+/// Replaces an uploaded video's title, description and tags (`videos.update`
+/// with part=snippet; the category is resent since the snippet is replaced).
+pub fn update_text(video_id: &str, token: &str, metadata: &crate::caption::Youtube) -> Result<()> {
+    let response = client(60)?
+        .put("https://www.googleapis.com/youtube/v3/videos?part=snippet")
+        .bearer_auth(token)
+        .json(&json!({
+            "id": video_id,
+            "snippet": {"title": metadata.title, "description": metadata.description, "tags": metadata.tags, "categoryId": "20"},
+        }))
+        .send()
+        .map_err(|_| anyhow!("YouTube video update request failed"))?;
+    let status = response.status();
+    if !status.is_success() {
+        let error = api_error(response);
+        if status.as_u16() == 403 && error.contains("insufficient") {
+            bail!(
+                "YouTube video update returned {error}. The stored login can only upload: run `osr-render auth youtube` again to allow editing."
+            );
+        }
+        bail!("YouTube video update returned {error}");
+    }
+    Ok(())
 }
 
 /// Sets a JPEG as the video's thumbnail (`thumbnails.set`). YouTube refuses

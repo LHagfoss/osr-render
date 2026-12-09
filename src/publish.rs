@@ -69,6 +69,10 @@ pub enum PublishCmd {
         /// Don't upload: print the title, description and tags it would use.
         #[arg(long, conflicts_with_all = ["force", "cover_only"])]
         dry_run: bool,
+        /// Don't upload: rewrite the title, description and tags of the
+        /// folder's already uploaded video with the current `[youtube]` text.
+        #[arg(long, conflicts_with_all = ["force", "cover_only", "dry_run"])]
+        update_text: bool,
     },
 }
 
@@ -120,10 +124,13 @@ pub fn dispatch(cmd: PublishCmd, json: bool) -> Result<()> {
             no_cover,
             cover_only,
             dry_run,
+            update_text,
         } => {
             for dir in folders {
                 let value = if dry_run {
                     youtube_preview(&dir)?
+                } else if update_text {
+                    youtube_update_text(&dir)?
                 } else if cover_only {
                     youtube_cover(&dir)?
                 } else {
@@ -444,6 +451,27 @@ fn youtube_metadata(dir: &Path, post: &Value) -> Result<crate::caption::Youtube>
         }
         None => crate::caption::youtube_from_caption(&caption_of(dir, post), post),
     })
+}
+
+fn youtube_update_text(dir: &Path) -> Result<Value> {
+    let _lock = lock_post(dir)?;
+    let mut post = read_post_strict(&dir.join("post.json"))?;
+    let id = post["youtube"]["video_id"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| anyhow!("{} has no YouTube video yet", dir.display()))
+        .map_err(coded(2))?;
+    let m = youtube_metadata(dir, &post)?;
+    let app = youtube_app()?;
+    let token = fetch::youtube::access_token(&app).map_err(coded(3))?;
+    fetch::youtube::update_text(&id, &token, &m).map_err(coded(3))?;
+    post["youtube"]["title"] = json!(m.title);
+    post["youtube"]["text_updated_at"] = json!(unix_now());
+    write_post_atomic(dir, &post)?;
+    Ok(json!({
+        "ok": true, "folder": dir, "video_id": id, "title": m.title,
+        "human": format!("Updated the text of {id}: {}", m.title),
+    }))
 }
 
 fn youtube_preview(dir: &Path) -> Result<Value> {
