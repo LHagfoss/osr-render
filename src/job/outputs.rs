@@ -15,12 +15,26 @@ pub fn finish(
     media: &Media,
     done: &Rendered,
     args: &RenderArgs,
+    portrait_cover: Option<&std::path::Path>,
 ) -> Result<Value> {
     let (out, clips, fps) = (&prep.out, plan.clips, prep.fps);
     let (preset_name, p, total) = (&prep.preset_name, &prep.p, &done.total);
     let thumb = (!args.no_thumbnail).then(|| outputs::side_file(out, clips, ".jpg"));
     if let Some(path) = &thumb {
         thumbnail::write(&prep.shown, &prep.card_info(), path).map_err(coded(4))?;
+    }
+    if let Some(path) = portrait_cover.filter(|_| prep.height > prep.width) {
+        let cover = thumbnail::card::portrait_cover(
+            &prep.shown,
+            &prep.card_info(),
+            prep.width,
+            prep.height,
+        );
+        image::DynamicImage::ImageRgba8(cover)
+            .to_rgb8()
+            .save(path)
+            .with_context(|| format!("writing {}", path.display()))
+            .map_err(coded(4))?;
     }
     let sidecar = (!args.no_sidecar).then(|| outputs::side_file(out, clips, ".json"));
     let render_info = json!({

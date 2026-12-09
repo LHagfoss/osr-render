@@ -109,7 +109,7 @@ const JUDGEMENTS: [(&str, Color); 4] = [
 ];
 
 /// Draw one part in logical coordinates.
-fn draw_part(c: &mut Canvas, part: Part, sum: &Summary, info: &Info) {
+fn draw_part(c: &mut Canvas, part: Part, sum: &Summary, info: &Info, portrait: bool) {
     let a = info.assets;
     let left = 64.0;
     let max_w = 780.0;
@@ -123,7 +123,12 @@ fn draw_part(c: &mut Canvas, part: Part, sum: &Summary, info: &Info) {
                 }
                 None => ax,
             };
-            c.shadowed(&a.heavy, &sum.player, [name_x, 122.0], 56.0, WHITE, -1);
+            let name = if portrait {
+                std::borrow::Cow::Owned(fit(&a.heavy, &sum.player, 56.0, 796.0 - name_x))
+            } else {
+                std::borrow::Cow::Borrowed(sum.player.as_str())
+            };
+            c.shadowed(&a.heavy, &name, [name_x, 122.0], 56.0, WHITE, -1);
             if let Some(r) = info.map_rank {
                 let s = format!("#{r} on this map");
                 c.text(&a.body, &s, [name_x, 164.0], 28.0, dim(0.7), -1);
@@ -132,8 +137,13 @@ fn draw_part(c: &mut Canvas, part: Part, sum: &Summary, info: &Info) {
         Part::Map => {
             let artist = fit(&a.body, info.artist, 32.0, max_w);
             c.shadowed(&a.body, &artist, [left, 262.0], 32.0, dim(0.8), -1);
-            let title = fit(&a.heavy, info.title, 66.0, max_w);
-            c.shadowed(&a.heavy, &title, [left, 334.0], 66.0, WHITE, -1);
+            let title_px = if portrait {
+                (66.0 * max_w / a.heavy.width(info.title, 66.0).max(max_w)).max(50.0)
+            } else {
+                66.0
+            };
+            let title = fit(&a.heavy, info.title, title_px, max_w);
+            c.shadowed(&a.heavy, &title, [left, 334.0], title_px, WHITE, -1);
             let mut version = format!("[{}]", info.version);
             if let Some(st) = sum.stars {
                 version = format!("{version}  {st:.2}\u{2605}");
@@ -270,21 +280,21 @@ pub fn draw(sum: &Summary, info: &Info) -> RgbaImage {
         }
     }
     for part in Part::ALL {
-        draw_part(&mut c, part, sum, info);
+        draw_part(&mut c, part, sum, info, false);
     }
     c.img
 }
 
 /// Each part (and the HUD badge) on its own transparent canvas at `k` output
 /// px per logical px.
-pub fn layers(sum: &Summary, info: &Info, k: f32) -> Vec<(Part, Canvas)> {
+fn layers(sum: &Summary, info: &Info, k: f32, portrait: bool) -> Vec<(Part, Canvas)> {
     Part::ALL
         .iter()
         .chain(&[Part::Badge])
         .chain(info.background.is_some().then_some(&Part::MapCover))
         .map(|&part| {
             let mut c = Canvas::new(rect(part), k);
-            draw_part(&mut c, part, sum, info);
+            draw_part(&mut c, part, sum, info, portrait);
             (part, c)
         })
         .collect()
@@ -342,7 +352,7 @@ mod tests {
                 .width(&fit(&assets.body, &long, 40.0, 300.0), 40.0)
                 <= 300.0
         );
-        let l = layers(&sample(), &info, 1.5);
+        let l = layers(&sample(), &info, 1.5, false);
         assert_eq!(l.len(), Part::ALL.len() + 1);
         assert_eq!(l[0].1.img.width(), (780.0f32 * 1.5).ceil() as u32);
     }

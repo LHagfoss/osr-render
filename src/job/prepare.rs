@@ -323,7 +323,12 @@ fn online_stars(online: &Online, rep: &Replay, offline: bool) -> Option<f64> {
     }
 }
 
-pub fn prepare(loaded: Loaded, args: &RenderArgs, offline: bool) -> Result<Prepared> {
+pub fn prepare(
+    loaded: Loaded,
+    args: &RenderArgs,
+    offline: bool,
+    portrait_cover: bool,
+) -> Result<Prepared> {
     let Loaded {
         map,
         replay: mut rep,
@@ -425,17 +430,20 @@ pub fn prepare(loaded: Loaded, args: &RenderArgs, offline: bool) -> Result<Prepa
     let want_music = p.audio.music.unwrap() && args.debug_frame.is_none();
     let want_bg = p.look.background.unwrap();
     let cam_sync = args.facecam.is_some() && args.facecam_offset.is_none();
-    let set_dir = if want_music || want_bg || p.audio.hitsounds.unwrap() || cam_sync {
-        match fetch::beatmapset(scene.map.beatmap_set_id, offline) {
-            Ok(d) => Some(d),
-            Err(e) => {
-                eprintln!("warning: no beatmapset (music/background/map hitsounds skipped): {e:#}");
-                None
+    let set_dir =
+        if want_music || want_bg || portrait_cover || p.audio.hitsounds.unwrap() || cam_sync {
+            match fetch::beatmapset(scene.map.beatmap_set_id, offline) {
+                Ok(d) => Some(d),
+                Err(e) => {
+                    eprintln!(
+                        "warning: no beatmapset (music/background/map hitsounds skipped): {e:#}"
+                    );
+                    None
+                }
             }
-        }
-    } else {
-        None
-    };
+        } else {
+            None
+        };
     let background = if want_bg {
         set_dir
             .as_deref()
@@ -451,7 +459,8 @@ pub fn prepare(loaded: Loaded, args: &RenderArgs, offline: bool) -> Result<Prepa
 
     // The play card: the thumbnail, the result screen's layers, the map-stats
     // intro layers and the HUD's player badge.
-    let want_thumb = !args.no_thumbnail && args.debug_frame.is_none();
+    let want_thumb =
+        (!args.no_thumbnail || (portrait_cover && height > width)) && args.debug_frame.is_none();
     let want_cover = want_thumb || timing.intro_ms > 0.0 || p.hud.map_card.unwrap_or(true);
     let card = Card {
         assets: thumbnail::Assets::load(&thumbnail::mods::split(&final_sum.mods), offline),

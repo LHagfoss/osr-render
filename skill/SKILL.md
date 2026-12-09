@@ -57,7 +57,7 @@ osr-render --json short ~/Downloads/<replay>.osr      # tiktok preset, full map
 - Writes the folder `out/<play>/tiktok/`, where `<play>` is
   `<Title> [<Diff>] +MODS - <player> (<score id>)` (no online ID: the replay
   file name), shared by all templates of that play: `video.mp4` (1080×1920), `video.json` (sidecar), `cover.jpg` (a
-  frame of the result screen), `caption.txt` and `post.json`
+  portrait score card), `caption.txt` and `post.json`
   (`"status": "ready"`, caption, hashtags, links, duration, a music note).
   `-o <folder>` sets the folder. Every render flag works (`--preset`,
   `--skin`, ...); `--around-miss` and `--debug-frame` are refused (exit 1).
@@ -283,7 +283,7 @@ osr-render --json publish youtube out/<play>/youtube-short/ out/<play>/youtube-v
   minute), zoom-and-flash cut in with a whoosh, the play's pp, accuracy,
   FC/misses, mods and stars in big text for the first ~2 s, a small
   playfield zoom on each beat in kiai sections, push-in fade to black with
-  a rising swell, music faded. `cover.jpg` is the TikTok cover from `../tiktok/` when that was rendered first (`all` does), else a frame 40% in.
+  a rising swell, music faded. `cover.jpg` is a portrait score card drawn from the play and beatmap artwork.
 - **Test one before a batch**: render and upload ONE video, let the user
   check it, then the rest, spread over days.
 - **Daily caps (rolling 24 h, from the ledgers):** YouTube 10 per channel
