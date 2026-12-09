@@ -263,6 +263,7 @@ osr-render --json auth youtube --check
 osr-render auth youtube
 osr-render --json publish youtube out/<play>/youtube-short/
 osr-render --json publish youtube --cover-only out/<play>/youtube-short/
+osr-render publish youtube --dry-run out/<play>/youtube-video/   # print title, description, tags; no upload
 osr-render --json yt-short <replay>.osr        # out/<play>/youtube-short/
 osr-render --json video <replay>.osr           # out/<play>/youtube-video/, 16:9 full play
 osr-render --json all <replay>.osr             # short + yt-short + video in a row
@@ -292,6 +293,16 @@ osr-render --json publish youtube out/<play>/youtube-short/ out/<play>/youtube-v
   `video.jpg` (16:9 play card, used as the thumbnail), `video.json`,
   `caption.txt`, `post.json` (`"format": "long"`). Every render flag works.
   `publish youtube` on it: no `#Shorts`, URL `watch?v=`.
+- Upload text comes from the folder's `video.json` and `config.toml` ›
+  `[youtube]` (every key optional): `title` (segments, default
+  `{player} | {artist} - {title} [{version}] +{mods} {acc}% {result} {pp}pp`,
+  artist then version dropped past 100 characters), `lowercase_title`
+  (default true), `description` (lines of segments; player, map, score and
+  beatmap links, played date, skin, website, contact, hashtags), `website`,
+  `contact` (lines drop while unset), `tags`, `mod_tags`, `fc_tags` (search
+  tags, 500 characters). Extra placeholders: `skin`, `country`,
+  `player_url`, `beatmap_url`, `score_url`, `played_on`, `website`,
+  `contact`, `hashtags`. Check with `--dry-run` before uploading.
 
 - Use a YouTube channel and a Google Cloud **Desktop app** OAuth client with
   YouTube Data API v3 enabled and the `youtube.upload` scope. Collect
