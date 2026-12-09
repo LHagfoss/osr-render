@@ -75,13 +75,16 @@ impl Layout {
         }
     }
 
-    /// Phone layout. TikTok covers roughly the top 7%, the bottom 20% (caption)
-    /// and a right-hand column of buttons, so stats sit just outside the
-    /// playfield and above the caption area.
+    /// Phone layout. Everything stays inside [`SAFE`]: TikTok zooms 9:16
+    /// to fill taller phones (cutting the sides) and covers the top tabs, the
+    /// caption and a right-hand column of buttons, so stats sit just outside
+    /// the playfield and above the caption area.
     fn portrait(width: u32, height: u32) -> Self {
         let (w, h) = (width as f32, height as f32);
         let ui = w / 640.0;
         let m = 14.0 * ui;
+        // Side margin: inside the zoom crop, plus the usual gap.
+        let mx = w * SAFE.side + m;
         // 512 osu! px plus room for circles on the edges.
         let scale = w / 576.0;
         let pf_h = 384.0 * scale;
@@ -100,12 +103,12 @@ impl Layout {
             pf,
             ui,
             hit_error: [w / 2.0, row(0.0)],
-            combo: [m, row(1.0)],
+            combo: [mx, row(1.0)],
             // Right-hand stats end before TikTok's button column.
             counts: [w * BUTTONS_X - m, row(1.0)],
             keys: [w * BUTTONS_X - m, row(2.0)],
-            stats: [w - m, h * 0.075],
-            info: Some([m, h * 0.075]),
+            stats: [w - mx, h * SAFE.top],
+            info: Some([mx, h * SAFE.top]),
             map_card: None,
             dim_outside: Some([pf_top, pf_bottom]),
             facecam: None,
@@ -122,10 +125,10 @@ impl Layout {
         let even = |v: f32| (v / 2.0).floor() * 2.0;
         let [x, y, cw, ch] = match self.aspect {
             Aspect::Portrait => {
-                let top = h * 0.075;
+                let top = h * SAFE.top;
                 let bottom = self.pf.offset.y - 40.0 * self.pf.scale;
                 let ch = even(bottom - top);
-                [m, top, even(ch * 4.0 / 3.0), ch]
+                [w * SAFE.side + m, top, even(ch * 4.0 / 3.0), ch]
             }
             Aspect::Landscape => {
                 let cw = even((self.pf.offset.x - 2.0 * m).min(w * 0.25));
@@ -133,7 +136,7 @@ impl Layout {
                 [m, h * 0.42 - ch / 2.0, cw, ch]
             }
         };
-        let (x, y) = (x.round(), y.round());
+        let (x, y) = (x.ceil(), y.ceil());
         self.facecam = Some([x, y, cw, ch]);
         if let Some(info) = &mut self.info {
             info[0] = x + cw + m;
@@ -142,18 +145,38 @@ impl Layout {
     }
 }
 
-/// TikTok's button column starts at this fraction of the width (9:16).
-pub const BUTTONS_X: f32 = 0.87;
+/// What TikTok hides of a 9:16 video, as fractions of its width/height.
+/// Measured on an iPhone 16 Pro Max (2026-12-09): the feed zooms the video
+/// to fill the area above the tab bar, cutting ~5% off each side; the tabs
+/// reach ~11% down, the caption starts at ~85%, and the button column
+/// starts at ~85% of the width between 40% and 85% of the height.
+pub struct Safe {
+    pub side: f32,
+    pub top: f32,
+    pub caption: f32,
+}
+
+pub const SAFE: Safe = Safe {
+    side: 0.06,
+    top: 0.12,
+    caption: 0.82,
+};
+
+/// TikTok's button column starts at this fraction of the width (9:16 video,
+/// zoom crop included).
+pub const BUTTONS_X: f32 = 0.83;
 
 /// Areas TikTok's own UI covers on a 9:16 video, `[x, y, w, h]` in output px:
-/// the top tabs, the caption and music bar, and the right-hand button column.
-/// Approximate; used by `--safe-zones` to check a layout by eye.
-pub fn tiktok_covered(width: u32, height: u32) -> [[f32; 4]; 3] {
+/// the zoom crop on both sides, the top tabs, the caption and music bar, and
+/// the right-hand button column. Used by `--safe-zones` to check a layout.
+pub fn tiktok_covered(width: u32, height: u32) -> [[f32; 4]; 5] {
     let (w, h) = (width as f32, height as f32);
     [
-        [0.0, 0.0, w, h * 0.07],
-        [0.0, h * 0.8, w, h * 0.2],
-        [w * BUTTONS_X, h * 0.4, w * (1.0 - BUTTONS_X), h * 0.4],
+        [0.0, 0.0, w * SAFE.side, h],
+        [w * (1.0 - SAFE.side), 0.0, w * SAFE.side, h],
+        [0.0, 0.0, w, h * SAFE.top],
+        [0.0, h * SAFE.caption, w, h * (1.0 - SAFE.caption)],
+        [w * BUTTONS_X, h * 0.4, w * (1.0 - BUTTONS_X), h * 0.45],
     ]
 }
 
@@ -189,18 +212,23 @@ mod tests {
         let right = l.pf.offset.x + 512.0 * l.pf.scale;
         assert!(l.pf.offset.x > 0.0 && right < 1080.0);
         let bottom = l.pf.offset.y + 384.0 * l.pf.scale;
-        assert!(l.hit_error[1] > bottom && l.keys[1] < 1920.0 * 0.8);
+        assert!(l.hit_error[1] > bottom && l.keys[1] < 1920.0 * SAFE.caption);
         // Right-hand stats stay left of the button column.
         assert!(l.counts[0] < 1080.0 * BUTTONS_X && l.keys[0] < 1080.0 * BUTTONS_X);
+        // Nothing in the zoom crop or under the tabs.
+        let (left, right) = (1080.0 * SAFE.side, 1080.0 * (1.0 - SAFE.side));
+        assert!(l.combo[0] > left && l.info.unwrap()[0] > left && l.stats[0] < right);
+        assert!(l.stats[1] >= 1920.0 * SAFE.top && l.info.unwrap()[1] >= 1920.0 * SAFE.top);
     }
 
     #[test]
     fn facecam_fits_beside_the_info_and_above_the_circles() {
         let l = Layout::new(1080, 1920).with_facecam(1080, 1920);
         let [x, y, w, h] = l.facecam.unwrap();
-        assert!(y >= 1920.0 * 0.07, "under TikTok's tabs");
+        assert!(y >= 1920.0 * SAFE.top, "under TikTok's tabs");
+        assert!(x >= 1080.0 * SAFE.side, "inside the zoom crop");
         assert!(y + h <= l.pf.offset.y - 40.0 * l.pf.scale + 1.0);
-        assert!(h >= 200.0 && w % 2.0 == 0.0 && h % 2.0 == 0.0);
+        assert!(h >= 150.0 && w % 2.0 == 0.0 && h % 2.0 == 0.0);
         assert_eq!((w / h * 3.0).round(), 4.0);
         assert!(l.info.unwrap()[0] > x + w);
         let land = Layout::new(1920, 1080).with_facecam(1920, 1080);

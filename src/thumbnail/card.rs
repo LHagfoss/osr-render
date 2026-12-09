@@ -6,7 +6,7 @@ use image::RgbaImage;
 
 use super::intro::{self, IntroInfo};
 use super::{Info, layers, rect};
-use crate::sim::layout::{Aspect, BUTTONS_X, Layout};
+use crate::sim::layout::{Aspect, BUTTONS_X, Layout, SAFE};
 use crate::sim::result::{CardPart, Part, Summary};
 
 const PAD: u32 = 2;
@@ -15,14 +15,23 @@ const PAD: u32 = 2;
 /// plus margins spans the video width.
 const PORTRAIT_CARD_W: f32 = 1000.0;
 
-/// Portrait intro: 14 ui margins, layers (1112 logical px wide) end before
-/// TikTok's button column.
+/// Portrait intro: left edge inside TikTok's zoom crop plus a 14 ui gap;
+/// layers (1112 logical px wide) end a gap before TikTok's button column.
 fn intro_margin(width: u32) -> f32 {
-    14.0 * width as f32 / 640.0
+    let w = width as f32;
+    w * SAFE.side + 14.0 * w / 640.0
 }
 
 fn intro_k(width: u32) -> f32 {
-    (width as f32 * BUTTONS_X - 2.0 * intro_margin(width)) / 1112.0
+    let w = width as f32;
+    (w * BUTTONS_X - intro_margin(width) - 14.0 * w / 640.0) / 1112.0
+}
+
+/// Portrait result layers: `PORTRAIT_CARD_W` design units across the part
+/// of the width TikTok always shows; returns (scale, left edge).
+fn portrait_k(width: u32) -> (f32, f32) {
+    let w = width as f32;
+    (w * (1.0 - 2.0 * SAFE.side) / PORTRAIT_CARD_W, w * SAFE.side)
 }
 
 /// Top-left of a layer in output px on a portrait (9:16) video. Result
@@ -32,21 +41,23 @@ fn intro_k(width: u32) -> f32 {
 fn portrait_pos(part: Part, size: (u32, u32), width: u32, height: u32) -> [f32; 2] {
     let (w, h) = (width as f32, height as f32);
     let (pw, ph) = (size.0 as f32, size.1 as f32);
-    let k = w / PORTRAIT_CARD_W;
+    let (k, x0) = portrait_k(width);
     let centred = (w - pw) / 2.0;
+    // Below TikTok's tabs.
+    let y0 = h * SAFE.top;
     match part {
-        Part::Rank => [centred, 150.0 * k],
-        Part::Pp => [centred, 520.0 * k],
-        Part::Score => [centred, 646.0 * k],
-        Part::Player => [50.0 * k, 730.0 * k],
-        Part::Map => [50.0 * k, 900.0 * k],
-        Part::Row => [50.0 * k, 1100.0 * k],
-        Part::Counts => [50.0 * k, 1210.0 * k],
+        Part::Rank => [centred, y0 + 30.0 * k],
+        Part::Pp => [centred, y0 + 400.0 * k],
+        Part::Score => [centred, y0 + 526.0 * k],
+        Part::Player => [x0 + 50.0 * k, y0 + 610.0 * k],
+        Part::Map => [x0 + 50.0 * k, y0 + 780.0 * k],
+        Part::Row => [x0 + 50.0 * k, y0 + 980.0 * k],
+        Part::Counts => [x0 + 50.0 * k, y0 + 1090.0 * k],
         // Only the 16:9 HUD uses the cover; it places it itself.
         Part::MapCover => [0.0, 0.0],
         Part::Badge => {
             let l = Layout::new(width, height);
-            [14.0 * l.ui, l.keys[1] - ph / 2.0]
+            [l.combo[0], l.keys[1] - ph / 2.0]
         }
         Part::IntroBanner | Part::IntroTitle | Part::IntroStats | Part::IntroMeta => {
             // The intro rects span y 76..710 of 720; centre that block at 43%,
@@ -71,8 +82,7 @@ pub fn build(
 ) -> (RgbaImage, Vec<CardPart>) {
     let portrait = Aspect::of(width, height) == Aspect::Portrait;
     let (k, k_intro) = if portrait {
-        let w = width as f32;
-        (w / PORTRAIT_CARD_W, intro_k(width))
+        (portrait_k(width).0, intro_k(width))
     } else {
         let k = height as f32 / super::H as f32;
         (k, k)
