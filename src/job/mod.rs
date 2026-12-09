@@ -19,7 +19,7 @@ use crate::{Loaded, RenderArgs, coded};
 
 pub fn render(replay: &Path, args: &RenderArgs, json: bool, offline: bool) -> Result<Value> {
     let loaded = crate::load(replay, args.beatmap.as_deref(), offline)?;
-    render_loaded(loaded, args, json, offline)
+    render_loaded(loaded, args, json, offline, None)
 }
 
 /// `render` for a replay and map already loaded (`short::all` loads once for
@@ -29,8 +29,9 @@ pub fn render_loaded(
     args: &RenderArgs,
     json: bool,
     offline: bool,
+    portrait_cover: Option<&Path>,
 ) -> Result<Value> {
-    let mut prep = prepare::prepare(loaded, args, offline)?;
+    let mut prep = prepare::prepare(loaded, args, offline, portrait_cover.is_some())?;
     if let Some(at) = &args.debug_frame {
         return prepare::debug_png(prep, at, args);
     }
@@ -48,7 +49,7 @@ pub fn render_loaded(
         });
     }
     let done = run::run(&mut prep, &plan, &media, args, json)?;
-    outputs::finish(&prep, &plan, &media, &done, args)
+    outputs::finish(&prep, &plan, &media, &done, args, portrait_cover)
 }
 
 pub fn batch(replays: &[PathBuf], args: &RenderArgs, json: bool, offline: bool) -> Result<()> {

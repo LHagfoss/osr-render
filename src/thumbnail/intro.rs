@@ -44,6 +44,16 @@ pub fn rect(part: Part) -> [f32; 4] {
     }
 }
 
+pub(super) fn portrait_rect(part: Part) -> [f32; 4] {
+    match part {
+        Part::IntroBanner => [0.0, 0.0, 720.0, 460.0],
+        Part::IntroTitle => [0.0, 478.0, 720.0, 222.0],
+        Part::IntroStats => [0.0, 710.0, 720.0, 216.0],
+        Part::IntroMeta => [0.0, 940.0, 720.0, 112.0],
+        _ => unreachable!(),
+    }
+}
+
 /// osu!-inspired colour for a star rating.
 fn star_color(stars: f64) -> (Color, Color) {
     let dark = [0.05, 0.06, 0.10, 1.0];
@@ -91,13 +101,21 @@ fn fmt_length(ms: f64) -> String {
 }
 
 /// Draw one intro layer onto `c` in logical 1280×720 coordinates.
-fn draw_part(c: &mut Canvas, part: Part, info: &IntroInfo) {
+fn draw_part(c: &mut Canvas, part: Part, info: &IntroInfo, portrait: bool) {
     let a = info.assets;
-    let left = 96.0;
-    let width = 1088.0;
+    let (left, width) = if portrait {
+        (12.0, 696.0)
+    } else {
+        (96.0, 1088.0)
+    };
     match part {
         Part::IntroBanner => {
-            let box_rect = [left, 88.0, width, 252.0];
+            let (top, banner_h) = if portrait {
+                (12.0, 436.0)
+            } else {
+                (88.0, 252.0)
+            };
+            let box_rect = [left, top, width, banner_h];
             match info.background {
                 Some(bg) => c.rounded_image(bg, box_rect, 24.0),
                 None => c.rounded_rect(box_rect, 24.0, [0.10, 0.11, 0.16, 0.85]),
@@ -114,7 +132,14 @@ fn draw_part(c: &mut Canvas, part: Part, info: &IntroInfo) {
                 } else {
                     [0.05, 0.06, 0.10, 1.0]
                 };
-                chip(c, &a.heavy, &label, [left + 22.0, 110.0, 38.0], col, fg);
+                chip(
+                    c,
+                    &a.heavy,
+                    &label,
+                    [left + 22.0, top + 22.0, 38.0],
+                    col,
+                    fg,
+                );
             }
             // Star rating badge top-right inside the banner.
             if let Some(st) = info.stars {
@@ -124,7 +149,7 @@ fn draw_part(c: &mut Canvas, part: Part, info: &IntroInfo) {
                 let px = h * 0.56;
                 let w = a.heavy.width(&label, px) + h * 0.75;
                 let x = left + width - 22.0 - w;
-                let y = 108.0;
+                let y = top + 20.0;
                 c.rounded_rect([x, y, w, h], h * 0.28, bg);
                 c.text(
                     &a.heavy,
@@ -137,22 +162,40 @@ fn draw_part(c: &mut Canvas, part: Part, info: &IntroInfo) {
             }
         }
         Part::IntroTitle => {
+            let [artist_y, title_y, diff_y, mapper_y] = if portrait {
+                [514.0, 586.0, 634.0, 678.0]
+            } else {
+                [394.0, 456.0, 498.0, 498.0]
+            };
             let artist = fit(&a.body, info.artist, 28.0, width);
-            c.shadowed(&a.body, &artist, [left, 394.0], 28.0, dim(0.76), -1);
+            c.shadowed(&a.body, &artist, [left, artist_y], 28.0, dim(0.76), -1);
             let title = fit(&a.heavy, info.title, 56.0, width);
-            c.shadowed(&a.heavy, &title, [left, 456.0], 56.0, WHITE, -1);
+            c.shadowed(&a.heavy, &title, [left, title_y], 56.0, WHITE, -1);
             let diff = format!("[{}]", info.version);
-            let diff_fit = fit(&a.heavy, &diff, 28.0, width * 0.62);
-            c.shadowed(&a.heavy, &diff_fit, [left, 498.0], 28.0, dim(0.92), -1);
+            let diff_fit = fit(
+                &a.heavy,
+                &diff,
+                28.0,
+                if portrait { width } else { width * 0.62 },
+            );
+            c.shadowed(&a.heavy, &diff_fit, [left, diff_y], 28.0, dim(0.92), -1);
             if !info.creator.is_empty() {
-                let dx = left + a.heavy.width(&diff_fit, 28.0) + 16.0;
+                let dx = if portrait {
+                    left
+                } else {
+                    left + a.heavy.width(&diff_fit, 28.0) + 16.0
+                };
                 let rem = (left + width - dx).max(120.0);
                 let mapper = fit(&a.body, &format!("mapped by {}", info.creator), 26.0, rem);
-                c.shadowed(&a.body, &mapper, [dx, 498.0], 26.0, dim(0.65), -1);
+                c.shadowed(&a.body, &mapper, [dx, mapper_y], 26.0, dim(0.65), -1);
             }
         }
         Part::IntroStats => {
-            let (x, y, h) = (left, 528.0, 106.0);
+            let (x, y, h, columns) = if portrait {
+                (left, 714.0, 208.0, 3)
+            } else {
+                (left, 528.0, 106.0, 6)
+            };
             c.rounded_rect([x, y, width, h], 20.0, [0.03, 0.04, 0.07, 0.60]);
             // Subtle top highlight line.
             c.rounded_rect([x + 20.0, y + 1.0, width - 40.0, 1.5], 1.0, dim(0.12));
@@ -173,19 +216,24 @@ fn draw_part(c: &mut Canvas, part: Part, info: &IntroInfo) {
                 ),
                 ("LENGTH", fmt_length(info.length_ms), dim(0.75)),
             ];
-            let cell = width / items.len() as f32;
+            let cell = width / columns as f32;
+            if portrait {
+                c.rounded_rect([x + 20.0, y + 104.0, width - 40.0, 1.5], 1.0, dim(0.12));
+            }
             for (i, (label, val, accent)) in items.iter().enumerate() {
-                let cx = x + cell * (i as f32 + 0.5);
+                let col = i % columns;
+                let y = y + (i / columns) as f32 * 104.0;
+                let cx = x + cell * (col as f32 + 0.5);
                 c.text(&a.heavy, label, [cx, y + 34.0], 20.0, *accent, 0);
                 c.shadowed(&a.heavy, val, [cx, y + 84.0], 40.0, WHITE, 0);
-                if i > 0 {
-                    let sx = x + cell * i as f32;
-                    c.rounded_rect([sx - 0.75, y + 22.0, 1.5, h - 44.0], 1.0, dim(0.12));
+                if col > 0 {
+                    let sx = x + cell * col as f32;
+                    c.rounded_rect([sx - 0.75, y + 22.0, 1.5, 62.0], 1.0, dim(0.12));
                 }
             }
         }
         Part::IntroMeta => {
-            let (mut x, y, ch) = (left, 650.0, 42.0);
+            let (mut x, y, ch) = (left, if portrait { 946.0 } else { 650.0 }, 42.0);
             let pill_bg = [0.03, 0.04, 0.07, 0.55];
             if let Some(plays) = info.playcount {
                 let label = format!("{} PLAYS", grouped(plays));
@@ -198,8 +246,12 @@ fn draw_part(c: &mut Canvas, part: Part, info: &IntroInfo) {
             // Active mods on the right, explaining any AR/BPM/star shift.
             let mlist = mods::split(info.mods);
             if !mlist.is_empty() {
-                let mh = 50.0;
-                let my = y + (ch - mh) / 2.0;
+                let mh = if portrait { 40.0 } else { 50.0 };
+                let my = if portrait {
+                    1002.0
+                } else {
+                    y + (ch - mh) / 2.0
+                };
                 // Measure total width by estimating each mod icon (~1.25 * mh + 6 gap; speed tab wider).
                 let est = |m: &str| {
                     mh * if mods::extended(m, info.clock_rate).is_some() {
@@ -210,7 +262,11 @@ fn draw_part(c: &mut Canvas, part: Part, info: &IntroInfo) {
                 };
                 let total_w: f32 =
                     mlist.iter().map(|m| est(m)).sum::<f32>() + 6.0 * (mlist.len() - 1) as f32;
-                let mut mx = left + width - total_w;
+                let mut mx = if portrait {
+                    left
+                } else {
+                    left + width - total_w
+                };
                 for m in &mlist {
                     mx += mods::draw(c, a, m, info.clock_rate, [mx, my], mh) + 6.0;
                 }
@@ -221,12 +277,19 @@ fn draw_part(c: &mut Canvas, part: Part, info: &IntroInfo) {
 }
 
 /// Draw each intro layer onto its own transparent canvas at `k` output px per logical px.
-pub fn layers(info: &IntroInfo, k: f32) -> Vec<(Part, Canvas)> {
+pub fn layers(info: &IntroInfo, k: f32, portrait: bool) -> Vec<(Part, Canvas)> {
     Part::INTRO
         .iter()
         .map(|&part| {
-            let mut c = Canvas::new(rect(part), k);
-            draw_part(&mut c, part, info);
+            let mut c = Canvas::new(
+                if portrait {
+                    portrait_rect(part)
+                } else {
+                    rect(part)
+                },
+                k,
+            );
+            draw_part(&mut c, part, info, portrait);
             (part, c)
         })
         .collect()
@@ -263,7 +326,7 @@ mod tests {
             background: None,
             assets: &assets,
         };
-        let l = layers(&info, 1.5);
+        let l = layers(&info, 1.5, false);
         assert_eq!(l.len(), 4);
         assert_eq!(l[0].0, Part::IntroBanner);
     }

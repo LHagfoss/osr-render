@@ -3,8 +3,7 @@
 //! - `short`: `tiktok/` (9:16 `tiktok` preset, 1 s result hook, intro and
 //!   result screen; cut to its best stretch past 10 min);
 //! - `yt-short`: `youtube-short/` (9:16 `yt-short` preset: straight into the
-//!   best <= 58 s, no intro or result screen, transitions; reuses the TikTok
-//!   cover when there is one);
+//!   best <= 58 s, no intro or result screen, transitions and a portrait score cover);
 //! - `video`: `youtube-video/` (16:9 `final`, full play with intro and result
 //!   screen);
 //! - `all`: the three in a row.
@@ -22,7 +21,7 @@ use crate::parser::beatmap::Beatmap;
 use crate::parser::replay::Replay;
 use crate::{RenderArgs, caption, coded, config, encode, job, library};
 
-/// Without a hook, the cover is taken this many seconds before the end: 4.5 s
+/// For landscape overrides without a hook, sample this far before the end: 4.5 s
 /// into the 7 s result screen, after every layer has slid in.
 const COVER_FROM_END_S: f64 = 2.5;
 
@@ -35,7 +34,7 @@ const HOOK_SECONDS: f64 = 1.0;
 /// YouTube blocks Shorts over a minute with a Content ID claim; stay under.
 const YT_SHORT_SECONDS: f64 = 58.0;
 
-/// A YouTube Short's cover: this far into the video (mid-gameplay, HUD up).
+/// For a landscape YouTube Short override, sample this fraction into gameplay.
 const YT_COVER_AT: f64 = 0.4;
 
 /// The play's folder: `<Title> [<Diff>] +MODS - <player> (<score id>)`; the
@@ -273,7 +272,9 @@ fn make_loaded(
     let video = dir.join("video.mp4");
     let a = kind_args(kind, args, &video);
     let mods = job::prepare::mod_list(&loaded.replay.mods.acronyms);
-    let r = job::render_loaded(loaded, &a, json, offline)?;
+    let cover_path = dir.join("cover.jpg");
+    let portrait_cover = (kind != Kind::Long).then_some(cover_path.as_path());
+    let r = job::render_loaded(loaded, &a, json, offline, portrait_cover)?;
     let stamp = library::stamp(&a, &mods, replay);
 
     let sidecar_path = dir.join("video.json");
@@ -290,17 +291,8 @@ fn make_loaded(
             .map(PathBuf::from)
             .unwrap_or_else(|| dir.join("video.jpg"))
     } else {
-        // The hook is the finished result screen; without one, the end
-        // (TikTok's result screen) or mid-gameplay (a YouTube Short has none).
-        let cover = dir.join("cover.jpg");
-        // A Short has no result screen of its own: reuse the TikTok's.
-        let tiktok_cover = dir
-            .parent()
-            .map(|p| p.join(Kind::TikTok.out_dir()).join("cover.jpg"))
-            .filter(|p| kind == Kind::YtShort && p.is_file());
-        if let Some(src) = tiktok_cover {
-            std::fs::copy(&src, &cover).with_context(|| format!("copying {}", src.display()))?;
-        } else {
+        let render = &sidecar["render"];
+        if render["height"].as_u64() <= render["width"].as_u64() {
             let cover_at = if hook > 0.0 {
                 hook / 2.0
             } else if kind == Kind::YtShort {
@@ -308,9 +300,9 @@ fn make_loaded(
             } else {
                 (duration - COVER_FROM_END_S).max(0.0)
             };
-            encode::frame_at(&video, cover_at, &cover).map_err(coded(4))?;
+            encode::frame_at(&video, cover_at, &cover_path).map_err(coded(4))?;
         }
-        cover
+        cover_path
     };
     let caption::Caption { text, hashtags } = caption::caption(&template()?, &sidecar);
     std::fs::write(dir.join("caption.txt"), format!("{text}\n"))?;
