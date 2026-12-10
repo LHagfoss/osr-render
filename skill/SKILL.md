@@ -135,7 +135,8 @@ tiers: `preview` (720p30, no blur, fast), `default` (1080p60, 8x blur, no skin),
 
 `--skin <name|path|none>`, `--aspect 16:9|9:16`, `--width`, `--height`, `--fps`, `--blur-samples N`,
 `--bitrate 20M`, `--max-realtime X` (speed cap, 0 = uncapped; presets default to 2), `--full-speed` (no cap, normal priority), `--background-dim 0..1`, `--background-blur <px>` (0 = sharp),
-`--parallax <0..0.2>` (0 = off), `--playfield-zoom <0.5..1>` (below 1 = zoomed out), `--judgement-size <x>`, `--no-intro` (skip the
+`--parallax <0..0.2>` (0 = off), `--playfield-zoom <0.5..1>` (below 1 = zoomed out), `--cursor-size <x>`
+(preset `[look] cursor_size`; 1 = osu!'s size, 0 = hidden, default 0.5), `--judgement-size <x>`, `--no-intro` (skip the
 map-stats intro), `--intro-seconds <s>` (default 5), `--no-result` (skip the
 result screen), `--no-background`, `--no-audio`
 (no music), `--no-hitsounds`, `--hitsounds-from skin|map` (default skin; map = the beatmap's custom samples first), `--music-volume 0..1`, `--hitsound-volume 0..1`,

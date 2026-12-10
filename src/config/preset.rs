@@ -40,6 +40,7 @@ pub struct LookCfg {
     pub parallax: Option<f32>,
     /// Playfield size, 0.5 to 1 (1 = osu!'s size; below = zoomed out).
     pub playfield_zoom: Option<f32>,
+    /// Cursor and trail size (1 = osu!'s size next to the circles, 0 = hidden).
     pub cursor_size: Option<f32>,
     pub beatmap_colors: Option<bool>,
 }
@@ -256,7 +257,7 @@ pub fn builtin_default() -> Preset {
             background_blur: Some(12.0),
             parallax: Some(0.1),
             playfield_zoom: Some(1.0),
-            cursor_size: Some(1.0),
+            cursor_size: Some(crate::sim::Look::default().cursor_size),
             beatmap_colors: Some(false),
         },
         hud: HudCfg {

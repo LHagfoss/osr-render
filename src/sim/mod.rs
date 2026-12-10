@@ -210,7 +210,7 @@ impl Default for Look {
             edge_shade: true,
             intro_ms: 0.0,
             result_ms: 0.0,
-            cursor_size: 1.0,
+            cursor_size: 0.5,
             beatmap_colors: false,
             beat_pulse: false,
         }
