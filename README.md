@@ -231,6 +231,10 @@ Mod icons are from [ppy/osu-resources](https://github.com/ppy/osu-resources)
 [Nunito](https://fonts.google.com/specimen/Nunito) (OFL). osu! is a trademark of ppy Pty Ltd;
 this project is not affiliated with it.
 
+## Roadmap
+
+Planned Shorts formats and thumbnails are in [docs/roadmap.md](docs/roadmap.md).
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for local checks and the pull request workflow.
