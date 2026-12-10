@@ -423,7 +423,7 @@ impl Scene {
             self.draw_builtin_cursor(out, t, pressed, pos);
             return;
         };
-        let s = self.ui * self.look.cursor_size;
+        let s = cursor_scale(self.pf.scale, self.look.cursor_size);
         if self.region(tex::TRAIL).is_some() {
             // Like osu!: separate trail sprites left at fixed moments, each
             // fading out where it was placed (so motion blur does not smear them).
@@ -453,6 +453,7 @@ impl Scene {
     }
 
     fn draw_builtin_cursor(&self, out: &mut Vec<Sprite>, t: f64, pressed: bool, pos: [f32; 2]) {
+        let scale = self.pf.scale * self.look.cursor_size;
         let samples = 42;
         for k in (1..=samples).rev() {
             let p = cursor::position_at(&self.frames, t - k as f64 * 7.0 / 3.0);
@@ -460,17 +461,24 @@ impl Scene {
             out.push(Sprite::circle(
                 kind::TRAIL,
                 self.px(p),
-                12.0 * self.pf.scale * (0.5 + 0.5 * f),
+                12.0 * scale * (0.5 + 0.5 * f),
                 [1.0, 0.85, 0.4, 0.22 * f],
             ));
         }
         out.push(Sprite::circle(
             kind::CURSOR,
             pos,
-            16.0 * self.pf.scale * if pressed { 1.15 } else { 1.0 },
+            16.0 * scale * if pressed { 1.15 } else { 1.0 },
             [1.0, 0.85, 0.4, 1.0],
         ));
     }
+}
+
+/// Scale of the skin's cursor textures. osu! draws them at screen height / 768
+/// while an osu! pixel is height / 480, so size 1 keeps osu!'s cursor-to-circle
+/// ratio in any layout and at any playfield zoom.
+fn cursor_scale(pf_scale: f32, size: f32) -> f32 {
+    pf_scale * 480.0 / 768.0 * size
 }
 
 /// The player badge is drawn at this fraction of its pre-drawn size.
@@ -505,4 +513,26 @@ pub(super) fn soft_shadow(
         [x, y + dy],
         Style::new(h, [0.0, 0.0, 0.0, 0.22 * alpha], align),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cursor_scale;
+    use crate::sim::playfield::Playfield;
+
+    #[test]
+    fn cursor_scales_with_the_playfield() {
+        let hd = Playfield::new(1920, 1080);
+        // 1 = osu!'s size: screen height / 768.
+        for (scale, size, want) in [
+            (hd.scale, 1.0, 1080.0 / 768.0),
+            (hd.scale, 0.5, 540.0 / 768.0),
+            (hd.zoomed(0.8).scale, 1.0, 864.0 / 768.0),
+            // 9:16 at 1080x1920: 576 osu! pixels across.
+            (1080.0 / 576.0, 1.0, 1.171_875),
+            (hd.scale, 0.0, 0.0),
+        ] {
+            assert!((cursor_scale(scale, size) - want).abs() < 1e-4);
+        }
+    }
 }
