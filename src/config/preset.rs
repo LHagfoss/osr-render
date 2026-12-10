@@ -38,6 +38,8 @@ pub struct LookCfg {
     pub background_blur: Option<f32>,
     /// Background moves against the cursor by this fraction of the screen (0 = off).
     pub parallax: Option<f32>,
+    /// Playfield size, 0.5 to 1 (1 = osu!'s size; below = zoomed out).
+    pub playfield_zoom: Option<f32>,
     pub cursor_size: Option<f32>,
     pub beatmap_colors: Option<bool>,
 }
@@ -98,6 +100,8 @@ pub struct HudCfg {
     pub map_card_pos: Option<crate::sim::layout::MapCardPos>,
     /// 16:9: soft dark gradients along the top and bottom edges behind the HUD.
     pub edge_shade: Option<bool>,
+    /// 9:16: the app whose buttons the HUD avoids, `tiktok` or `youtube`.
+    pub safe_area: Option<crate::sim::layout::SafeArea>,
     /// Animated map-stats intro before gameplay.
     pub intro_screen: Option<bool>,
     pub intro_seconds: Option<f32>,
@@ -177,6 +181,7 @@ impl Preset {
             background_dim,
             background_blur,
             parallax,
+            playfield_zoom,
             cursor_size,
             beatmap_colors
         );
@@ -197,6 +202,7 @@ impl Preset {
             map_card,
             map_card_pos,
             edge_shade,
+            safe_area,
             intro_screen,
             intro_seconds,
             result_screen,
@@ -246,9 +252,10 @@ pub fn builtin_default() -> Preset {
         look: LookCfg {
             skin: Some("none".into()),
             background: Some(true),
-            background_dim: Some(0.7),
+            background_dim: Some(0.78),
             background_blur: Some(12.0),
-            parallax: Some(0.06),
+            parallax: Some(0.1),
+            playfield_zoom: Some(1.0),
             cursor_size: Some(1.0),
             beatmap_colors: Some(false),
         },
@@ -267,6 +274,7 @@ pub fn builtin_default() -> Preset {
             map_card: Some(true),
             map_card_pos: Some(Default::default()),
             edge_shade: Some(true),
+            safe_area: Some(crate::sim::layout::SafeArea::Tiktok),
             intro_screen: Some(true),
             intro_seconds: Some(5.0),
             result_screen: Some(true),
@@ -294,6 +302,14 @@ pub fn builtin_default() -> Preset {
 fn normalized() -> AudioCfg {
     AudioCfg {
         normalize: Some(true),
+        ..Default::default()
+    }
+}
+
+/// 9:16 presets: a smaller playfield, so circles stay off the screen's edges.
+fn zoomed_out() -> LookCfg {
+    LookCfg {
+        playfield_zoom: Some(0.9),
         ..Default::default()
     }
 }
@@ -334,12 +350,13 @@ fn builtin(name: &str) -> Option<Preset> {
                 height: Some(1920),
                 ..Default::default()
             },
+            look: zoomed_out(),
             audio: normalized(),
             ..Default::default()
         }),
         "yt-short" => Some(Preset {
             description: Some(
-                "YouTube Shorts: 1080x1920 60 fps, no intro or result screen, transitions, hook text, kiai beat pulse"
+                "YouTube Shorts: 1080x1920 60 fps, no intro or result screen, transitions, hook text"
                     .into(),
             ),
             video: Video {
@@ -353,13 +370,15 @@ fn builtin(name: &str) -> Option<Preset> {
             hud: HudCfg {
                 intro_screen: Some(false),
                 result_screen: Some(false),
+                safe_area: Some(crate::sim::layout::SafeArea::Youtube),
                 ..Default::default()
             },
+            look: zoomed_out(),
             audio: normalized(),
             edit: EditCfg {
                 transitions: Some(true),
                 hook_text: Some(true),
-                beat_pulse: Some(true),
+                beat_pulse: Some(false),
                 ..Default::default()
             },
             ..Default::default()
@@ -608,7 +627,7 @@ mod tests {
         );
         assert_eq!(
             (p.edit.hook_text, p.edit.beat_pulse),
-            (Some(true), Some(true))
+            (Some(true), Some(false))
         );
         let _ = std::fs::remove_dir_all(&d);
     }

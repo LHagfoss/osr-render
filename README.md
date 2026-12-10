@@ -269,8 +269,9 @@ and opens with a zoom-and-flash cut and ends on a fade to black, each with
 a soft synthesized whoosh (preset `[edit] transitions`, `transition_sound`).
 For its first ~2 s the play's pp, accuracy, FC or misses, mods and stars
 pop up in big text (`[edit] hook_text`; `--hook-text` / `--no-hook-text`
-on any render). During kiai sections the playfield bumps up about 2.5% on
-every beat and settles over 150 ms (`[edit] beat_pulse`).
+on any render). With `[edit] beat_pulse = true` (off by default) the
+playfield bumps up about 2.5% on every beat of a kiai section and settles
+over 150 ms.
 `osr-render video`
 makes the full play as a normal 16:9 video (`final` preset) in
 `out/<play>/youtube-video/`; it uploads without `#Shorts`, links as `watch?v=`, and

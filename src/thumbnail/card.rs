@@ -42,7 +42,13 @@ fn portrait_k(width: u32, height: u32) -> (f32, f32) {
 /// Top-left of a layer in output px on a portrait (9:16) video. Result
 /// metadata and counts stack around a rank and pp row, and the
 /// player badge sits bottom-left beside the key overlay.
-fn portrait_pos(part: Part, size: (u32, u32), width: u32, height: u32) -> [f32; 2] {
+fn portrait_pos(
+    part: Part,
+    size: (u32, u32),
+    layout: &Layout,
+    width: u32,
+    height: u32,
+) -> [f32; 2] {
     let h = height as f32;
     let ph = size.1 as f32;
     let (k, x0) = portrait_k(width, height);
@@ -57,10 +63,7 @@ fn portrait_pos(part: Part, size: (u32, u32), width: u32, height: u32) -> [f32; 
         Part::Counts => [x0, y0 + 824.0 * k],
         // Only the 16:9 HUD uses the cover; it places it itself.
         Part::MapCover => [0.0, 0.0],
-        Part::Badge => {
-            let l = Layout::new(width, height);
-            [l.combo[0], l.keys[1] - ph / 2.0]
-        }
+        Part::Badge => [layout.combo[0], layout.keys[1] - ph / 2.0],
         Part::IntroBanner | Part::IntroTitle | Part::IntroStats | Part::IntroMeta => {
             let ki = intro_k(width, height);
             let r = intro::portrait_rect(part);
@@ -83,9 +86,10 @@ pub fn portrait_cover(sum: &Summary, info: &Info, width: u32, height: u32) -> Rg
             *channel = (*channel as f32 * 0.34) as u8;
         }
     }
+    let layout = Layout::new(width, height);
     for (part, layer) in layers(sum, info, portrait_k(width, height).0, true) {
         if Part::ALL.contains(&part) {
-            let [x, y] = portrait_pos(part, layer.img.dimensions(), width, height);
+            let [x, y] = portrait_pos(part, layer.img.dimensions(), &layout, width, height);
             imageops::overlay(&mut image, &layer.img, x.round() as i64, y.round() as i64);
         }
     }
@@ -99,6 +103,7 @@ pub fn build(
     sum: &Summary,
     info: &Info,
     intro_info: Option<&IntroInfo>,
+    layout: &Layout,
     width: u32,
     height: u32,
 ) -> (RgbaImage, Vec<CardPart>) {
@@ -131,7 +136,7 @@ pub fn build(
             );
         }
         let [x, y0] = if portrait {
-            portrait_pos(*part, (w, h), width, height)
+            portrait_pos(*part, (w, h), layout, width, height)
         } else {
             let r = rect(*part);
             [x_off + r[0] * k, r[1] * k]
@@ -176,7 +181,7 @@ mod tests {
             rank: "A".into(),
             ..Summary::default()
         };
-        let (atlas, parts) = build(&sum, &info, None, 1920, 1080);
+        let (atlas, parts) = build(&sum, &info, None, &Layout::new(1920, 1080), 1920, 1080);
         assert_eq!(parts.len(), 8);
         for w in parts.windows(2) {
             assert!(w[0].uv[3] <= w[1].uv[1]);
@@ -186,7 +191,7 @@ mod tests {
         assert!((parts[0].center[0] - parts[0].half[0] - 40.0 * 1.5).abs() < 0.01);
 
         // The result layers clear TikTok's overlays. The HUD badge has its own anchor.
-        let (_, parts) = build(&sum, &info, None, 1080, 1920);
+        let (_, parts) = build(&sum, &info, None, &Layout::new(1080, 1920), 1080, 1920);
         for p in parts
             .iter()
             .filter(|p| !matches!(p.part, Part::Badge | Part::MapCover))

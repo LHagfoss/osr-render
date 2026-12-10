@@ -22,6 +22,16 @@ impl Playfield {
         Self { scale, offset }
     }
 
+    /// Scaled by `zoom` about the playfield's centre.
+    pub fn zoomed(self, zoom: f32) -> Self {
+        let c = self.to_screen(Vec2::new(256.0, 192.0));
+        let scale = self.scale * zoom;
+        Self {
+            scale,
+            offset: Vec2::new(c.x - 256.0 * scale, c.y - 192.0 * scale),
+        }
+    }
+
     pub fn to_screen(self, p: Vec2) -> Vec2 {
         Vec2::new(
             self.offset.x + p.x * self.scale,

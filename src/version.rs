@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 /// Bump when a render of the same replay with the same preset would look or
 /// sound different (HUD, gameplay drawing, audio mix, cuts). Not for refactors,
 /// CLI or docs changes: a bump marks every existing video as stale.
-pub const LOOK: u32 = 3;
+pub const LOOK: u32 = 4;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const COMMIT: &str = env!("OSR_GIT_COMMIT");
