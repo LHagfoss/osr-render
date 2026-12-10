@@ -12,6 +12,7 @@ use crate::config::preset::{self, Preset};
 use crate::config::preset::{ProgressMode, ProgressTime};
 use crate::fetch::api::Online;
 use crate::parser::Replay;
+use crate::sim::layout::Layout;
 use crate::sim::result::Summary;
 use crate::sim::{Look, Scene, SkinView};
 use crate::{Loaded, RenderArgs, coded, config, default_name, fetch, outputs, skin, thumbnail};
@@ -100,6 +101,7 @@ pub fn settings(args: &RenderArgs, mods: &[String]) -> Result<(String, Preset)> 
     l.background_dim = args.background_dim.or(l.background_dim);
     l.background_blur = args.background_blur.or(l.background_blur);
     l.parallax = args.parallax.or(l.parallax);
+    l.playfield_zoom = args.playfield_zoom.or(l.playfield_zoom);
     p.hud.progress = args.progress.or(p.hud.progress);
     p.hud.progress_time = args.progress_time.or(p.hud.progress_time);
     p.hud.judgement_size = args.judgement_size.or(p.hud.judgement_size);
@@ -372,6 +374,12 @@ pub fn prepare(
         width,
         height,
     );
+    scene.set_layout(Layout::with(
+        width,
+        height,
+        p.hud.safe_area.unwrap_or_default(),
+        p.look.playfield_zoom.unwrap_or(1.0),
+    ));
     let cam_rect = match &args.facecam {
         Some(cam) if !cam.exists() => {
             return Err(anyhow!("face cam not found: {}", cam.display())).map_err(coded(2));
@@ -553,7 +561,14 @@ fn build_overlay(
         background: info.background.as_ref(),
         assets: &card.assets,
     });
-    let (img, parts) = thumbnail::card::build(shown, &info, intro_info.as_ref(), width, height);
+    let (img, parts) = thumbnail::card::build(
+        shown,
+        &info,
+        intro_info.as_ref(),
+        scene.layout(),
+        width,
+        height,
+    );
     scene.card = parts;
     img
 }

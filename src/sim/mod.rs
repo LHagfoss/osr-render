@@ -345,6 +345,17 @@ impl Scene {
         scene
     }
 
+    /// Use another layout (before `use_facecam`).
+    pub fn set_layout(&mut self, layout: layout::Layout) {
+        self.pf = layout.pf;
+        self.ui = layout.ui;
+        self.layout = layout;
+    }
+
+    pub fn layout(&self) -> &layout::Layout {
+        &self.layout
+    }
+
     /// Make room for a face cam; returns its box `[x, y, w, h]` in output px.
     pub fn use_facecam(&mut self) -> [f32; 4] {
         let (w, h) = (self.width as u32, self.height as u32);

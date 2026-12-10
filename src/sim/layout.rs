@@ -21,6 +21,21 @@ impl Aspect {
     }
 }
 
+/// Whose app the 9:16 HUD has to stay clear of (preset `[hud] safe_area`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SafeArea {
+    /// TikTok: tall phones crop the sides; tabs, caption and buttons cover the rest.
+    #[default]
+    Tiktok,
+    /// YouTube Shorts: also watched uncropped on computers, so the stats under
+    /// the playfield sit in one centred block.
+    Youtube,
+}
+
+/// How far `[look] playfield_zoom` may go.
+pub const ZOOM_RANGE: [f32; 2] = [0.5, 1.0];
+
 /// Anchors in output pixels. `ui` is the HUD scale (1.0 = 768 px tall stable UI).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layout {
@@ -49,9 +64,19 @@ pub struct Layout {
 
 impl Layout {
     pub fn new(width: u32, height: u32) -> Self {
+        Self::with(width, height, SafeArea::default(), 1.0)
+    }
+
+    /// `zoom` scales the playfield about its centre (below 1 = zoomed out).
+    pub fn with(width: u32, height: u32, safe: SafeArea, zoom: f32) -> Self {
+        let zoom = zoom.clamp(ZOOM_RANGE[0], ZOOM_RANGE[1]);
         match Aspect::of(width, height) {
-            Aspect::Landscape => Self::landscape(width, height),
-            Aspect::Portrait => Self::portrait(width, height),
+            Aspect::Landscape => {
+                let mut l = Self::landscape(width, height);
+                l.pf = l.pf.zoomed(zoom);
+                l
+            }
+            Aspect::Portrait => Self::portrait(width, height, safe, zoom),
         }
     }
 
@@ -79,14 +104,14 @@ impl Layout {
     /// to fill taller phones (cutting the sides) and covers the top tabs, the
     /// caption and a right-hand column of buttons, so stats sit just outside
     /// the playfield and above the caption area.
-    fn portrait(width: u32, height: u32) -> Self {
+    fn portrait(width: u32, height: u32, safe: SafeArea, zoom: f32) -> Self {
         let (w, h) = (width as f32, height as f32);
         let ui = w / 640.0;
         let m = 14.0 * ui;
         // Side margin: inside the zoom crop, plus the usual gap.
         let mx = w * SAFE.side + m;
         // 512 osu! px plus room for circles on the edges.
-        let scale = w / 576.0;
+        let scale = w / 576.0 * zoom;
         let pf_h = 384.0 * scale;
         let pf_top = h * 0.43 - pf_h / 2.0;
         let pf_bottom = pf_top + pf_h;
@@ -98,17 +123,22 @@ impl Layout {
         // at CS 3-4), so the stat rows start below that.
         let below = pf_bottom + 40.0 * scale;
         let row = |n: f32| below + (30.0 + 46.0 * n) * ui;
+        // Right-hand stats end before the button column.
+        let right = w * BUTTONS_X - m;
+        let (left, top) = match safe {
+            SafeArea::Tiktok => (mx, h * SAFE.top),
+            SafeArea::Youtube => (w - right, h * YT_TOP),
+        };
         Self {
             aspect: Aspect::Portrait,
             pf,
             ui,
             hit_error: [w / 2.0, row(0.0)],
-            combo: [mx, row(1.0)],
-            // Right-hand stats end before TikTok's button column.
-            counts: [w * BUTTONS_X - m, row(1.0)],
-            keys: [w * BUTTONS_X - m, row(2.0)],
-            stats: [w - mx, h * SAFE.top],
-            info: Some([mx, h * SAFE.top]),
+            combo: [left, row(1.0)],
+            counts: [right, row(1.0)],
+            keys: [right, row(2.0)],
+            stats: [w - mx, top],
+            info: Some([mx, top]),
             map_card: None,
             dim_outside: Some([pf_top, pf_bottom]),
             facecam: None,
@@ -161,6 +191,10 @@ pub const SAFE: Safe = Safe {
     top: 0.12,
     caption: 0.82,
 };
+
+/// Top of the HUD on a YouTube Short: YouTube has no tab row, only small icons
+/// in the corner, so it starts higher than on TikTok.
+pub const YT_TOP: f32 = 0.09;
 
 /// TikTok's button column starts at this fraction of the width (9:16 video,
 /// zoom crop included).
@@ -219,6 +253,33 @@ mod tests {
         let (left, right) = (1080.0 * SAFE.side, 1080.0 * (1.0 - SAFE.side));
         assert!(l.combo[0] > left && l.info.unwrap()[0] > left && l.stats[0] < right);
         assert!(l.stats[1] >= 1920.0 * SAFE.top && l.info.unwrap()[1] >= 1920.0 * SAFE.top);
+    }
+
+    #[test]
+    fn zoom_shrinks_the_playfield_about_its_centre() {
+        for (w, h) in [(1080, 1920), (1920, 1080)] {
+            let (a, b) = (
+                Layout::new(w, h).pf,
+                Layout::with(w, h, SafeArea::Tiktok, 0.9).pf,
+            );
+            assert!((b.scale - a.scale * 0.9).abs() < 1e-4);
+            let mid = Vec2::new(256.0, 192.0);
+            let (pa, pb) = (a.to_screen(mid), b.to_screen(mid));
+            assert!((pa.x - pb.x).abs() < 0.1 && (pa.y - pb.y).abs() < 0.1);
+        }
+        // Out of range values are clamped.
+        assert_eq!(
+            Layout::with(1920, 1080, SafeArea::Tiktok, 3.0).pf,
+            Playfield::new(1920, 1080)
+        );
+    }
+
+    #[test]
+    fn youtube_stats_are_centred() {
+        let l = Layout::with(1080, 1920, SafeArea::Youtube, 0.9);
+        assert!((l.combo[0] - (1080.0 - l.keys[0])).abs() < 0.1);
+        assert!(l.keys[0] < 1080.0 * BUTTONS_X);
+        assert!(l.info.unwrap()[1] < 1920.0 * SAFE.top);
     }
 
     #[test]

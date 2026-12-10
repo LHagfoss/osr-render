@@ -212,6 +212,10 @@ pub struct RenderArgs {
     /// Background parallax against the cursor, fraction of the screen (0 = off).
     #[arg(long)]
     pub parallax: Option<f32>,
+
+    /// Playfield size, 0.5 to 1 (below 1 = zoomed out).
+    #[arg(long)]
+    pub playfield_zoom: Option<f32>,
     /// Size of the 300/100/50/miss popups (1 = osu! size).
     #[arg(long)]
     pub judgement_size: Option<f32>,
