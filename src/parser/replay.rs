@@ -44,7 +44,8 @@ pub struct Replay {
 
 impl Replay {
     pub fn load(path: &Path) -> Result<Self> {
-        let r = rosu_replay::Replay::from_path(path)
+        let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        let r = rosu_replay::Replay::from_bytes(&without_life_bar(bytes))
             .map_err(|e| anyhow::anyhow!("{e}"))
             .with_context(|| format!("parsing {}", path.display()))?;
         if r.mode != GameMode::Std {
@@ -109,6 +110,39 @@ impl Replay {
     }
 }
 
+/// The replay with its life bar emptied: lazer writes fractional times there
+/// (`1965.28|1`), which `rosu-replay` rejects, and nothing here uses it.
+fn without_life_bar(bytes: Vec<u8>) -> Vec<u8> {
+    /// End of the osu! string at `at`: 0, or 0x0b + ULEB128 length + text.
+    fn string_end(b: &[u8], at: usize) -> Option<usize> {
+        if *b.get(at)? != 0x0b {
+            return Some(at + 1);
+        }
+        let (mut i, mut len, mut shift) = (at + 1, 0usize, 0);
+        loop {
+            let v = *b.get(i)?;
+            i += 1;
+            len |= ((v & 0x7f) as usize).checked_shl(shift)?;
+            if v & 0x80 == 0 {
+                break;
+            }
+            shift += 7;
+        }
+        i.checked_add(len).filter(|&e| e <= b.len())
+    }
+    let find = |b: &[u8]| {
+        // Mode and version, then the map hash, player and replay hash.
+        let names = (0..3).try_fold(5, |at, _| string_end(b, at))?;
+        // Counts (6×2), score (4), combo (2), perfect (1), mods (4).
+        let life = names + 23;
+        Some((life, string_end(b, life)?))
+    };
+    match find(&bytes) {
+        Some((from, to)) => [&bytes[..from], &[0], &bytes[to..]].concat(),
+        None => bytes,
+    }
+}
+
 fn absolute_frames(events: &[ReplayEvent]) -> Vec<Frame> {
     let mut t = 0.0;
     let mut out = Vec::with_capacity(events.len());
@@ -130,4 +164,29 @@ fn absolute_frames(events: &[ReplayEvent]) -> Vec<Frame> {
     }
     out.sort_by(|a, b| a.t.total_cmp(&b.t));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_life_bar_is_dropped() {
+        let mut b = vec![0, 1, 2, 3, 4];
+        for s in ["hash", "", "md5"] {
+            b.push(if s.is_empty() { 0 } else { 0x0b });
+            if !s.is_empty() {
+                b.push(s.len() as u8);
+                b.extend(s.bytes());
+            }
+        }
+        b.extend([7; 23]);
+        let head = b.clone();
+        // 200 bytes: a two-byte length.
+        b.extend([0x0b, 0xc8, 0x01]);
+        b.extend([b'1'; 200]);
+        b.extend([9, 9]);
+        assert_eq!(without_life_bar(b), [head, vec![0, 9, 9]].concat());
+        assert_eq!(without_life_bar(vec![0, 1]), vec![0, 1]);
+    }
 }

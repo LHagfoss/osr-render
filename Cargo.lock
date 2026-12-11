@@ -1633,6 +1633,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "bytemuck",
+ "chrono",
  "clap",
  "dirs",
  "fontdue",

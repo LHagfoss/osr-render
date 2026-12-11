@@ -278,15 +278,32 @@ pub struct RenderArgs {
     /// No hook text, whatever the preset says.
     #[arg(long)]
     pub no_hook_text: bool,
-    /// Face cam video to lay over the render (4:3 box: top-left on 9:16, left
-    /// of the playfield on 16:9). Synced by matching its audio to the song,
-    /// so the recording needs the game sound in it.
+    /// Face cam video to lay over the render (rounded box: top-left on 9:16, left
+    /// of the playfield on 16:9). Synced by the song in its audio, or by the
+    /// key taps its mic heard.
     #[arg(long, value_name = "VIDEO")]
     pub facecam: Option<PathBuf>,
     /// Skip the audio match: seconds into the face cam video where the song
     /// starts (its audio file position 0). The result's `facecam.offset_s`.
     #[arg(long, value_name = "SECONDS", allow_hyphen_values = true)]
     pub facecam_offset: Option<f64>,
+    /// How late (ms) the camera's picture is behind the recorded sound.
+    #[arg(long, value_name = "MS", allow_hyphen_values = true)]
+    pub facecam_delay: Option<f64>,
+    /// Part of the face cam to show, as fractions of its picture (0,0,1,1 =
+    /// all of it). The box's shape is centre-cropped from that.
+    #[arg(long, value_name = "X,Y,W,H", value_parser = parse_crop)]
+    pub facecam_crop: Option<[f32; 4]>,
+    /// Brighten a dark face cam (1 = as recorded).
+    #[arg(long, value_name = "GAMMA")]
+    pub facecam_gamma: Option<f32>,
+    /// Volume of the recording's second audio track (the mic); 1 = levelled a
+    /// little under the music.
+    #[arg(long)]
+    pub mic_volume: Option<f32>,
+    /// Leave the recording's mic out.
+    #[arg(long)]
+    pub no_mic: bool,
     /// Do not write <video>.json with the play's details next to the video.
     #[arg(long)]
     pub no_sidecar: bool,
@@ -312,6 +329,19 @@ impl std::error::Error for Coded {}
 
 pub fn coded(code: u8) -> impl FnOnce(anyhow::Error) -> anyhow::Error {
     move |e| e.context(Coded(code))
+}
+
+/// `x,y,w,h`, all fractions, inside the picture.
+fn parse_crop(s: &str) -> Result<[f32; 4], String> {
+    let v: Vec<f32> = s.split(',').filter_map(|v| v.trim().parse().ok()).collect();
+    match <[f32; 4]>::try_from(v) {
+        Ok(c @ [x, y, w, h])
+            if x >= 0.0 && y >= 0.0 && w > 0.0 && h > 0.0 && x + w <= 1.0 && y + h <= 1.0 =>
+        {
+            Ok(c)
+        }
+        _ => Err("need four fractions x,y,w,h inside the picture, like 0.4,0,0.5,0.7".into()),
+    }
 }
 
 fn main() -> ExitCode {

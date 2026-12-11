@@ -145,11 +145,11 @@ impl Layout {
         }
     }
 
-    /// Make room for a 4:3 face cam. Portrait: the top-left corner, from
+    /// Make room for a face cam `shape` times as wide as tall. Portrait: the top-left corner, from
     /// below TikTok's tabs to where circles on the playfield's top edge can
     /// reach; the map info moves right of it. Landscape: the empty column
     /// left of the playfield, a little above the middle.
-    pub fn with_facecam(mut self, width: u32, height: u32) -> Self {
+    pub fn with_facecam(mut self, width: u32, height: u32, shape: f32) -> Self {
         let (w, h) = (width as f32, height as f32);
         let m = 14.0 * self.ui;
         let even = |v: f32| (v / 2.0).floor() * 2.0;
@@ -158,11 +158,12 @@ impl Layout {
                 let top = h * SAFE.top;
                 let bottom = self.pf.offset.y - 40.0 * self.pf.scale;
                 let ch = even(bottom - top);
-                [w * SAFE.side + m, top, even(ch * 4.0 / 3.0), ch]
+                [w * SAFE.side + m, top, even(ch * shape), ch]
             }
             Aspect::Landscape => {
-                let cw = even((self.pf.offset.x - 2.0 * m).min(w * 0.25));
-                let ch = even(cw * 3.0 / 4.0);
+                // A little into the playfield, whose very edge is rarely used.
+                let cw = even((self.pf.offset.x - m + 10.0 * self.pf.scale).min(w * 0.25));
+                let ch = even(cw / shape);
                 [m, h * 0.42 - ch / 2.0, cw, ch]
             }
         };
@@ -284,16 +285,19 @@ mod tests {
 
     #[test]
     fn facecam_fits_beside_the_info_and_above_the_circles() {
-        let l = Layout::new(1080, 1920).with_facecam(1080, 1920);
+        let l = Layout::new(1080, 1920).with_facecam(1080, 1920, 1.5);
         let [x, y, w, h] = l.facecam.unwrap();
         assert!(y >= 1920.0 * SAFE.top, "under TikTok's tabs");
         assert!(x >= 1080.0 * SAFE.side, "inside the zoom crop");
         assert!(y + h <= l.pf.offset.y - 40.0 * l.pf.scale + 1.0);
         assert!(h >= 150.0 && w % 2.0 == 0.0 && h % 2.0 == 0.0);
-        assert_eq!((w / h * 3.0).round(), 4.0);
+        assert!((w / h - 1.5).abs() < 0.02);
         assert!(l.info.unwrap()[0] > x + w);
-        let land = Layout::new(1920, 1080).with_facecam(1920, 1080);
+        let land = Layout::new(1920, 1080).with_facecam(1920, 1080, 1.5);
         let [x, _, w, _] = land.facecam.unwrap();
-        assert!(x + w < land.pf.offset.x, "left of the playfield");
+        assert!(
+            x + w < land.pf.offset.x + 12.0 * land.pf.scale,
+            "left of the playfield"
+        );
     }
 }

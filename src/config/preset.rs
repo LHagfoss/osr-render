@@ -141,6 +141,26 @@ pub struct EditCfg {
     pub beat_pulse: Option<bool>,
 }
 
+/// The hand/face cam recording (`--facecam`).
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct FacecamCfg {
+    /// Mix in the recording's second audio track (the mic), when it has one.
+    pub mic: Option<bool>,
+    /// 1 = levelled to sit a little under the music.
+    pub mic_volume: Option<f32>,
+    /// How late (ms) the camera's picture is behind the recorded sound.
+    pub delay_ms: Option<f64>,
+    /// Part of the cam to show: `[x, y, w, h]` as fractions of its picture.
+    pub crop: Option<[f32; 4]>,
+    /// Brightens (above 1) a dark cam.
+    pub gamma: Option<f32>,
+    /// The box's width over its height.
+    pub shape: Option<f32>,
+    /// Corner radius as a fraction of the box's height (0 = square, 0.5 = round ends).
+    pub corners: Option<f32>,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Preset {
@@ -151,6 +171,7 @@ pub struct Preset {
     pub hud: HudCfg,
     pub audio: AudioCfg,
     pub edit: EditCfg,
+    pub facecam: FacecamCfg,
 }
 
 macro_rules! merge_fields {
@@ -228,6 +249,17 @@ impl Preset {
             hook_text,
             beat_pulse
         );
+        merge_fields!(
+            self.facecam,
+            parent.facecam,
+            mic,
+            mic_volume,
+            delay_ms,
+            crop,
+            gamma,
+            shape,
+            corners
+        );
         if self.description.is_none() {
             self.description = parent.description.clone();
         }
@@ -295,6 +327,15 @@ pub fn builtin_default() -> Preset {
             transition_sound: Some(0.5),
             hook_text: Some(false),
             beat_pulse: Some(false),
+        },
+        facecam: FacecamCfg {
+            mic: Some(true),
+            mic_volume: Some(1.0),
+            delay_ms: Some(0.0),
+            crop: None,
+            gamma: Some(1.0),
+            shape: Some(1.5),
+            corners: Some(0.2),
         },
     }
 }

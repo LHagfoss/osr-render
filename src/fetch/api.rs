@@ -376,7 +376,7 @@ impl Online {
                 .map(|id| format!("https://osu.ppy.sh/scores/{id}"));
             o.pp = sc["pp"].as_f64();
             o.rank = s(&sc["rank"]);
-            o.global_rank = sc["rank_global"].as_u64();
+            o.global_rank = sc["rank_global"].as_u64().filter(|&r| r > 0);
             o.ended_at = s(&sc["ended_at"]);
             let u = &sc["user"];
             o.user_id = u["id"].as_u64().or(sc["user_id"].as_u64());

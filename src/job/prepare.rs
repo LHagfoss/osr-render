@@ -120,6 +120,14 @@ pub fn settings(args: &RenderArgs, mods: &[String]) -> Result<(String, Preset)> 
     if args.no_hitsounds {
         a.hitsounds = Some(false);
     }
+    let c = &mut p.facecam;
+    c.mic_volume = args.mic_volume.or(c.mic_volume);
+    c.delay_ms = args.facecam_delay.or(c.delay_ms);
+    c.crop = args.facecam_crop.or(c.crop);
+    c.gamma = args.facecam_gamma.or(c.gamma);
+    if args.no_mic {
+        c.mic = Some(false);
+    }
     if args.no_hud {
         let h = &mut p.hud;
         for f in [
@@ -385,7 +393,7 @@ pub fn prepare(
         Some(cam) if !cam.exists() => {
             return Err(anyhow!("face cam not found: {}", cam.display())).map_err(coded(2));
         }
-        Some(_) => Some(scene.use_facecam()),
+        Some(_) => Some(scene.use_facecam(p.facecam.shape.unwrap_or(1.5).clamp(0.5, 2.5))),
         None => None,
     };
     let multiplier = crate::sim::score::multiplier(&rep.mods, &rep.timestamp);
