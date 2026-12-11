@@ -68,14 +68,26 @@ osr-render --json short ~/Downloads/<replay>.osr      # tiktok preset, full map
   finish (and result screen) preferred, 1.5 s lead-in, no intro. `post.json`
   and the result have `highlight` (`start_ms`, `end_ms`, `finish`) or null.
   The cover is the hook frame.
-- Face cam: `--facecam <video>` puts the recording in a 4:3 box (top-left
+- Face cam: `--facecam <video>` puts the recording in a rounded 3:2 box
+  (preset `[facecam] shape`, `corners`) (top-left
   on 9:16, beside the map info; left of the playfield on 16:9), hidden
-  during the hook. It syncs by finding the song in the cam's audio, so the
-  recording needs the game sound (desktop capture or speakers the mic
-  hears). No match (exit 1) → ask the user, or pass `--facecam-offset <s>`
+  during the hook. It syncs by the song in the cam's audio or by the key
+  taps its mic heard (checked against the replay's presses), whichever
+  matches more clearly; a recording of
+  another play is refused. No match (exit 1) → ask the user, or pass `--facecam-offset <s>`
   (seconds into the cam where the song starts). The result and `post.json`
   have `facecam` (`offset_s`, `confidence`, `source`, `rect`); reuse
   `offset_s` for another render of the same recording.
+- Mic: a recording with two audio tracks (OBS profile `osr-handcam`: track 1
+  game, track 2 mic) gets the mic mixed in. The mic is levelled a little under
+  the music (`--mic-volume 1`; 2 is louder). `--mic-volume <v>`, `--no-mic`,
+  preset `[facecam] mic`, `mic_volume`, `delay_ms`. `--facecam-delay <ms>`
+  shows the picture earlier when the hands look late (the user's camera: 35).
+  `--facecam-crop x,y,w,h` (fractions of the picture, preset `crop`) picks the
+  part to show and `--facecam-gamma <g>` (`gamma`) brightens it; look at a
+  frame of the recording first. One recording can hold
+  many plays: keep OBS's file name (`2026-12-10 17-08-08.mp4`), since it and
+  the replay's time tell tries of the same map apart.
 - It never posts anything. Show the user the cover and caption and let them
   decide. A folder whose `post.json` says `"status": "posted"` is never
   overwritten (error).

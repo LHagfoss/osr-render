@@ -1,7 +1,7 @@
 //! Face cam sync: find where the map's song plays in the face cam recording
 //! by cross-correlating onset envelopes (rises in high-passed loudness, every
-//! 10 ms). The cam's audio has to contain the game sound (desktop capture, or
-//! speakers the mic hears); a voice-only track will not sync.
+//! 10 ms). A cam without the game sound matches the mic's key taps against the
+//! replay's presses instead (`tap_envelope`).
 
 use std::path::Path;
 use std::process::Command;
@@ -20,10 +20,16 @@ const CANDIDATES: usize = 12;
 /// match is a guess and the caller should ask for `--facecam-offset`.
 pub const MIN_CONFIDENCE: f64 = 1.25;
 
-/// Onset envelope of `seconds` of `path` from `from_s`: decoded mono at
+/// Onset envelope of `seconds` of audio track `track` of `path` from `from_s`: decoded mono at
 /// 8 kHz, high-passed (beats and hitsounds, not bass or voice), sped up by
 /// `rate` (DT/HT) so it matches how the game played it.
-pub fn envelope(path: &Path, from_s: f64, seconds: Option<f64>, rate: f64) -> Result<Vec<f32>> {
+pub fn envelope(
+    path: &Path,
+    track: usize,
+    from_s: f64,
+    seconds: Option<f64>,
+    rate: f64,
+) -> Result<Vec<f32>> {
     let mut cmd = Command::new("ffmpeg");
     cmd.args(["-v", "error"]);
     if from_s > 0.0 {
@@ -37,6 +43,7 @@ pub fn envelope(path: &Path, from_s: f64, seconds: Option<f64>, rate: f64) -> Re
     let out = cmd
         .arg("-i")
         .arg(path)
+        .args(["-map", &format!("0:a:{track}")])
         .args(["-vn", "-af", &filters.join(",")])
         .args([
             "-ac",
@@ -64,6 +71,25 @@ pub fn envelope(path: &Path, from_s: f64, seconds: Option<f64>, rate: f64) -> Re
         .map(|b| f32::from_le_bytes(*b))
         .collect();
     Ok(onsets(&samples))
+}
+
+/// The onset envelope key presses at these real times (s) would make; its
+/// first hop is the first press.
+pub fn tap_envelope(presses: &[f64]) -> Vec<f32> {
+    let Some(first) = presses.iter().copied().reduce(f64::min) else {
+        return Vec::new();
+    };
+    let last = presses.iter().copied().fold(first, f64::max);
+    let mut v = vec![0.0; ((last - first) / HOP_S).round() as usize + 1];
+    for p in presses {
+        v[((p - first) / HOP_S).round() as usize] = 1.0;
+    }
+    normalise(v)
+}
+
+/// Whether an envelope is of digital silence (or steady sound): no onsets.
+pub fn is_flat(envelope: &[f32]) -> bool {
+    envelope.iter().all(|&v| v == envelope[0])
 }
 
 /// Per hop: how much the log energy rose since the previous hop (0 if it
@@ -122,7 +148,12 @@ fn pool(v: &[f32], k: usize) -> Vec<f32> {
 
 /// Where `reference` (the map's song) sits in `cam`. Lags let at least half
 /// the reference overlap the cam, so a recording that starts late still works.
-pub fn find(cam: &[f32], reference: &[f32]) -> Option<Match> {
+/// `within` limits the search to lags between two times (seconds), for a
+/// recording that holds several tries of the same map.
+pub fn find(cam: &[f32], reference: &[f32], within: Option<(f64, f64)>) -> Option<Match> {
+    if is_flat(cam) || is_flat(reference) {
+        return None;
+    }
     if cam.len() < 2 * COARSE || reference.len() < 2 * COARSE {
         return None;
     }
@@ -130,8 +161,13 @@ pub fn find(cam: &[f32], reference: &[f32]) -> Option<Match> {
         normalise(pool(cam, COARSE)),
         normalise(pool(reference, COARSE)),
     );
-    let lo = -(r.len() as isize / 2);
-    let hi = c.len() as isize - r.len() as isize / 2;
+    let mut lo = -(r.len() as isize / 2);
+    let mut hi = c.len() as isize - r.len() as isize / 2;
+    if let Some((from, to)) = within {
+        let step = HOP_S * COARSE as f64;
+        lo = lo.max((from / step).floor() as isize);
+        hi = hi.min((to / step).ceil() as isize);
+    }
     let scores: Vec<(isize, f32)> = (lo..=hi).map(|l| (l, score(&c, &r, l))).collect();
     // The best coarse lags, each at least a second from the others (a steady
     // beat makes every bar-aligned lag score well), refined at full
@@ -149,19 +185,22 @@ pub fn find(cam: &[f32], reference: &[f32]) -> Option<Match> {
             picked.push(l);
         }
     }
-    let span = 2 * COARSE as isize;
+    // A second to each side: on a steady beat the coarse grid can peak a beat
+    // off, hiding the true lag from the candidates.
+    let second = (1.0 / HOP_S) as isize;
     let mut refined: Vec<(isize, f32)> = picked
         .iter()
         .filter_map(|&l| {
             let centre = l * COARSE as isize;
-            (centre - span..=centre + span)
+            (centre - second..=centre + second)
                 .map(|f| (f, score(cam, reference, f)))
                 .max_by(|a, b| a.1.total_cmp(&b.1))
         })
         .collect();
     refined.sort_by(|a, b| b.1.total_cmp(&a.1));
     let (lag, peak) = *refined.first()?;
-    let confidence = match refined.get(1) {
+    let rival = refined.iter().find(|(l, _)| (l - lag).abs() > second);
+    let confidence = match rival {
         Some(&(_, r)) if r > 0.0 => (peak / r) as f64,
         _ => f64::INFINITY,
     };
@@ -199,7 +238,7 @@ mod tests {
         let mut cam = vec![0.0; 1234];
         cam.extend(&song);
         cam.extend(clicks(2000, 99));
-        let m = find(&normalise(cam), &normalise(song)).unwrap();
+        let m = find(&normalise(cam), &normalise(song), None).unwrap();
         assert!((m.lag_s - 12.34).abs() < 1e-9, "{m:?}");
         assert!(m.confidence > MIN_CONFIDENCE, "{m:?}");
     }
@@ -208,14 +247,54 @@ mod tests {
     fn finds_a_song_that_started_before_the_cam() {
         let song = clicks(6000, 3);
         let cam = song[1500..].to_vec();
-        let m = find(&normalise(cam), &normalise(song)).unwrap();
+        let m = find(&normalise(cam), &normalise(song), None).unwrap();
         assert!((m.lag_s + 15.0).abs() < 1e-9, "{m:?}");
     }
 
     #[test]
     fn unrelated_audio_has_low_confidence() {
-        let m = find(&normalise(clicks(8000, 1)), &normalise(clicks(6000, 2))).unwrap();
+        let m = find(
+            &normalise(clicks(8000, 1)),
+            &normalise(clicks(6000, 2)),
+            None,
+        )
+        .unwrap();
         assert!(m.confidence < MIN_CONFIDENCE, "{m:?}");
+    }
+
+    #[test]
+    fn two_tries_of_a_map_need_the_time() {
+        // The same song twice in one recording, at 10 s and 90 s.
+        let song = clicks(6000, 7);
+        let mut cam = vec![0.0; 1000];
+        cam.extend(&song);
+        cam.extend(vec![0.0; 2000]);
+        cam.extend(&song);
+        let (cam, song) = (normalise(cam), normalise(song));
+        assert!(find(&cam, &song, None).unwrap().confidence < MIN_CONFIDENCE);
+        let m = find(&cam, &song, Some((65.0, 125.0))).unwrap();
+        assert!((m.lag_s - 90.0).abs() < 1e-9, "{m:?}");
+        assert!(m.confidence > MIN_CONFIDENCE, "{m:?}");
+        // A time outside the recording finds nothing.
+        assert!(find(&cam, &song, Some((900.0, 960.0))).is_none());
+    }
+
+    #[test]
+    fn key_taps_find_the_play_and_silence_does_not() {
+        let cam = clicks(9000, 5);
+        // The player pressed at every click from 20 s to 80 s in.
+        let presses: Vec<f64> = (2000..8000)
+            .filter(|&i| cam[i] > 0.0)
+            .map(|i| i as f64 * HOP_S - 13.0)
+            .collect();
+        let m = find(&normalise(cam), &tap_envelope(&presses), None).unwrap();
+        assert!((m.lag_s - (presses[0] + 13.0)).abs() < 0.011, "{m:?}");
+        assert!(m.confidence > MIN_CONFIDENCE, "{m:?}");
+        assert_eq!(
+            find(&onsets(&[0.0; 80_000]), &tap_envelope(&presses), None),
+            None
+        );
+        assert!(tap_envelope(&[]).is_empty());
     }
 
     #[test]

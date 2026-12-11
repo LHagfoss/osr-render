@@ -44,8 +44,9 @@ pub fn media(prep: &Prepared, args: &RenderArgs) -> Result<Media> {
                 .audio
                 .clone()
                 .or_else(|| set_dir.and_then(|d| fetch::find_in_set(d, &scene.map.audio_file)));
-            let synced = crate::facecam::sync(path, args.facecam_offset, song.as_deref(), scene)
-                .map_err(coded(1))?;
+            let synced =
+                crate::facecam::sync(path, args.facecam_offset, song.as_deref(), scene, &prep.rep)
+                    .map_err(coded(1))?;
             Some((path.clone(), rect, synced))
         }
         _ => None,
@@ -198,7 +199,26 @@ pub fn run(
             nv12: renderer.is_nv12(),
             facecam: media.cam.as_ref().map(|(path, rect, synced)| {
                 let hook_s = hook.map_or(0.0, |h| h.frames as f64 / fps as f64);
-                crate::facecam::overlay(path.clone(), *rect, *synced, range.start, rate, hook_s)
+                crate::facecam::overlay(
+                    path.clone(),
+                    *rect,
+                    *synced,
+                    range.start,
+                    rate,
+                    crate::facecam::Shown {
+                        hook_s,
+                        intro_s: if intro_ms > 0.0 {
+                            ((scene.gameplay_start() - range.start) / rate / 1000.0).max(0.0)
+                        } else {
+                            0.0
+                        },
+                        result_s: scene
+                            .result_start()
+                            .filter(|_| prep.timing.result_ms > 0.0)
+                            .map(|r| (r - range.start) / rate / 1000.0),
+                    },
+                    &p.facecam,
+                )
             }),
         };
         let pace = video::Pace {

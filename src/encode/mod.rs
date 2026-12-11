@@ -64,9 +64,27 @@ pub struct FaceCam {
     pub path: PathBuf,
     /// Box in output px `[x, y, w, h]`; the cam is centre-cropped to its shape.
     pub rect: [u32; 4],
+    /// Part of the cam to show, `[x, y, w, h]` as fractions of its picture.
+    pub crop: Option<[f32; 4]>,
+    /// Brightens (> 1) the cam's picture.
+    pub gamma: f32,
+    /// Corner radius in output px.
+    pub corner: u32,
     /// Seconds into the cam video shown when it first appears.
     pub start_s: f64,
     /// Output seconds at which it appears (after the hook).
+    pub delay_s: f64,
+    /// Output seconds from which it is hidden again (the result screen).
+    pub end_s: Option<f64>,
+    /// Seconds the picture lags the recording's sound: it is shown earlier.
+    pub late_s: f64,
+    pub mic: Option<Mic>,
+}
+
+/// The player's voice: the face cam recording's second audio track.
+pub struct Mic {
+    pub volume: f64,
+    /// Seconds after the start of the gameplay audio at which it starts.
     pub delay_s: f64,
 }
 
@@ -251,28 +269,84 @@ pub fn ffmpeg_args(out: &Path, s: &Settings) -> Vec<String> {
     } else {
         String::new()
     };
-    let has_audio = music_chain.is_some() || hits_input.is_some();
-    let graph = match (music_chain, hits_input) {
-        (Some(m), Some(h)) => Some(format!(
-            "{m}[m];[m][{h}:a]amix=inputs=2:normalize=0:duration=shortest,alimiter=limit=0.98:level=0{norm}{lead}[a]"
-        )),
-        (Some(m), None) => Some(format!("{m}{norm}{lead}[a]")),
-        (None, Some(h)) => Some(format!("[{h}:a]alimiter=limit=0.98:level=0{norm}{lead}[a]")),
-        (None, None) => None,
+    // The cam is the last input; its mic is the recording's second audio track.
+    let cam_idx = inputs + usize::from(hits_input.is_some());
+    let mic_chain = s.facecam.as_ref().and_then(|f| f.mic.as_ref()).map(|mic| {
+        let delay_ms = (mic.delay_s * 1000.0).round() as i64;
+        let delay = if delay_ms > 0 {
+            format!("adelay={delay_ms}:all=1,")
+        } else {
+            String::new()
+        };
+        // Always stereo: ffmpeg's aac encoder can lock up on mono at 192k.
+        format!(
+            "[{cam_idx}:a:1]aformat=channel_layouts=stereo,{delay}volume={:.3},\
+             alimiter=limit=0.7:level=0,apad{fade}",
+            mic.volume
+        )
+    });
+    let has_audio = music_chain.is_some() || hits_input.is_some() || mic_chain.is_some();
+    let tail = format!("alimiter=limit=0.98:level=0{norm}{lead}[a]");
+    let graph = match (music_chain, hits_input, mic_chain) {
+        (Some(m), None, None) => Some(format!("{m}{norm}{lead}[a]")),
+        (None, Some(h), None) => Some(format!("[{h}:a]{tail}")),
+        (None, None, Some(mic)) => Some(format!("{mic},{tail}")),
+        (None, None, None) => None,
+        (music, hits, mic) => {
+            let (mut chains, mut labels, mut n) = (String::new(), String::new(), 0);
+            for (chain, name) in [(music, "m"), (mic, "mic")] {
+                if let Some(c) = chain {
+                    chains += &format!("{c}[{name}];");
+                    labels += &format!("[{name}]");
+                    n += 1;
+                }
+            }
+            if let Some(h) = hits {
+                labels += &format!("[{h}:a]");
+                n += 1;
+            }
+            Some(format!(
+                "{chains}{labels}amix=inputs={n}:normalize=0:duration=shortest,{tail}"
+            ))
+        }
     };
     let cam_chain = s.facecam.as_ref().map(|f| {
         if f.start_s > 0.0 {
             a.extend(["-ss".into(), format!("{:.3}", f.start_s)]);
         }
         a.extend(["-i".into(), f.path.display().to_string()]);
-        let cam_idx = inputs + usize::from(hits_input.is_some());
         let [x, y, w, h] = f.rect;
+        let part = f.crop.map_or(String::new(), |[x, y, w, h]| {
+            format!("crop=iw*{w}:ih*{h}:iw*{x}:ih*{y},")
+        });
+        let gamma = if f.gamma == 1.0 {
+            String::new()
+        } else {
+            format!("eq=gamma={},", f.gamma)
+        };
+        let until = f
+            .end_s
+            .map_or(String::new(), |e| format!(":enable='lt(t,{e:.3})'"));
+        // Rounded corners: a one-frame mask, held for the whole cam.
+        let (mask, rounded) = if f.corner > 0 {
+            let r = f.corner.min(w / 2).min(h / 2);
+            (
+                format!(
+                    "color=black:s={w}x{h}:r=1:d=1,format=gray,geq=lum='255*clip({r}+0.5-\
+                     hypot(max(abs(X+0.5-{w}/2)-({w}/2-{r}),0),\
+                     max(abs(Y+0.5-{h}/2)-({h}/2-{r}),0)),0,1)'[mask];"
+                ),
+                "[sq];[sq][mask]alphamerge,",
+            )
+        } else {
+            (String::new(), ",")
+        };
         // Centre-crop to the box's shape, then scale; it appears at delay_s
         // and the last frame is dropped (not frozen) if the cam ends early.
         format!(
-            "[{cam_idx}:v]crop='min(iw,ih*{w}/{h})':'min(ih,iw*{h}/{w})',scale={w}:{h},setsar=1,\
-             setpts=PTS-STARTPTS+{:.3}/TB[cam];[0:v][cam]overlay={x}:{y}:eof_action=pass[v]",
-            f.delay_s
+            "{mask}[{cam_idx}:v]{part}crop='min(iw,ih*{w}/{h})':'min(ih,iw*{h}/{w})',scale={w}:{h},{gamma}setsar=1,\
+             setpts=PTS-STARTPTS{rounded}setpts=PTS+{:.3}/TB[cam];[0:v][cam]overlay={x}:{y}:eof_action=pass{until}[v]",
+            f.delay_s - f.late_s
         )
     });
     let graph = [graph, cam_chain.clone()]
@@ -555,7 +629,13 @@ mod tests {
                 path: "cam.mp4".into(),
                 rect: [24, 144, 328, 246],
                 start_s: 12.5,
+                crop: None,
+                gamma: 1.0,
+                corner: 0,
                 delay_s: 1.0,
+                end_s: None,
+                late_s: 0.0,
+                mic: None,
             }),
             transitions: None,
             normalize: false,
@@ -570,6 +650,38 @@ mod tests {
             "{a}"
         );
         assert!(a.contains("-map [v] -map [a]"), "{a}");
+
+        // With a mic: the second track joins the mix, and a late camera
+        // picture moves earlier without moving the voice.
+        let mut s = s;
+        let cam = s.facecam.as_mut().unwrap();
+        cam.late_s = 0.08;
+        cam.end_s = Some(90.0);
+        cam.crop = Some([0.4, 0.0, 0.5, 0.7]);
+        cam.gamma = 1.5;
+        cam.corner = 40;
+        cam.mic = Some(Mic {
+            volume: 1.5,
+            delay_s: 0.0,
+        });
+        let a = ffmpeg_args(Path::new("o.mp4"), &s).join(" ");
+        assert!(
+            a.contains("[3:a:1]aformat=channel_layouts=stereo,volume=1.500,alimiter=limit=0.7:level=0,apad[mic];[m][mic][2:a]amix=inputs=3"),
+            "{a}"
+        );
+        assert!(
+            a.contains("setpts=PTS-STARTPTS[sq];[sq][mask]alphamerge,setpts=PTS+0.920/TB"),
+            "{a}"
+        );
+        assert!(
+            a.contains("[mask];[3:v]crop=iw*0.5:ih*0.7:iw*0.4:ih*0,crop='min"),
+            "{a}"
+        );
+        assert!(
+            a.contains("overlay=24:144:eof_action=pass:enable='lt(t,90.000)'[v]"),
+            "{a}"
+        );
+        assert!(a.contains("scale=328:246,eq=gamma=1.5,setsar"), "{a}");
     }
 
     #[test]
