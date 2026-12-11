@@ -102,6 +102,7 @@ pub fn settings(args: &RenderArgs, mods: &[String]) -> Result<(String, Preset)> 
     l.background_blur = args.background_blur.or(l.background_blur);
     l.parallax = args.parallax.or(l.parallax);
     l.playfield_zoom = args.playfield_zoom.or(l.playfield_zoom);
+    l.cursor_size = args.cursor_size.or(l.cursor_size);
     p.hud.progress = args.progress.or(p.hud.progress);
     p.hud.progress_time = args.progress_time.or(p.hud.progress_time);
     p.hud.judgement_size = args.judgement_size.or(p.hud.judgement_size);
@@ -432,7 +433,7 @@ pub fn prepare(
         edge_shade: p.hud.edge_shade.unwrap_or(true),
         intro_ms: timing.intro_ms,
         result_ms: timing.result_ms,
-        cursor_size: p.look.cursor_size.unwrap(),
+        cursor_size: p.look.cursor_size.unwrap().max(0.0),
         beatmap_colors: p.look.beatmap_colors.unwrap(),
         beat_pulse: p.edit.beat_pulse.unwrap(),
     };
